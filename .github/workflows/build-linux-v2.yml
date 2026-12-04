@@ -200,6 +200,7 @@ jobs:
             --platform "${{ matrix.docker_platform }}" \
             -e SERVBAY_ROOT=/opt/servbay \
             -v "${SERVBAY_BASE_FULL_PATH}:/opt/servbay:ro" \
+            -v "${SERVBAY_BASE_FULL_PATH}/packages:/opt/servbay/package:ro" \
             -v "${PWD}:/work" \
             -w /work \
             rockylinux:8 \

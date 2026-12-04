@@ -191,8 +191,8 @@ build_apache() {
     --enable-ssl \
     --enable-http2 \
     --enable-mods-shared=most \
-    --with-apr="${COMMON}" \
-    --with-apr-util="${COMMON}" \
+    --with-apr="${COMMON}/bin/apr-1-config" \
+    --with-apr-util="${COMMON}/bin/apu-1-config" \
     --with-pcre="${COMMON}/bin/pcre2-config" \
     --with-ssl="${OPENSSL_PREFIX}" \
     --with-z="${COMMON}" \
@@ -217,7 +217,7 @@ build_postgresql() {
     --with-lz4 \
     --with-zstd \
     --with-readline \
-    --with-includes="${COMMON}/include:${OPENSSL_PREFIX}/include" \
+    --with-includes="${COMMON}/include:${COMMON}/include/libxml2:${OPENSSL_PREFIX}/include" \
     --with-libraries="${COMMON}/lib:${OPENSSL_PREFIX}/lib"
   make -j"${JOBS}" world-bin
   make install-world-bin
@@ -225,7 +225,7 @@ build_postgresql() {
 
 build_php() {
   cd "${SRC_DIR}"
-  ./configure \
+  LIBS="-ltinfo ${LIBS:-}" ./configure \
     --prefix="${DEST}" \
     --with-config-file-path="${SERVBAY_ROOT}/etc/php/${VERSION%.*}" \
     --with-config-file-scan-dir="${SERVBAY_ROOT}/etc/php/${VERSION%.*}/conf.d" \
