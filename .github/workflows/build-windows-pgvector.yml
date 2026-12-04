@@ -2,30 +2,72 @@ name: build-windows-pgvector
 
 on:
   workflow_dispatch:
+    inputs:
+      arch:
+        description: "Target Windows architecture (x64 or arm64)"
+        required: false
+        default: "x64"
+        type: choice
+        options:
+          - x64
+          - arm64
+      pgvector_version:
+        description: "pgvector source version (e.g. 0.8.7)"
+        required: false
+        default: "0.8.7"
+        type: string
+      pgvector_sha256:
+        description: "Pinned pgvector source tar.gz SHA256"
+        required: false
+        default: "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85"
+        type: string
+      postgresql_version:
+        description: "Host PostgreSQL version (e.g. 18.6)"
+        required: false
+        default: "18.6"
+        type: string
+      postgresql_major:
+        description: "Host PostgreSQL major series (e.g. 18)"
+        required: false
+        default: "18"
+        type: string
+      postgresql_core_url:
+        description: "Pinned host PostgreSQL core 7z URL"
+        required: false
+        default: "https://sbp.enterprisedb.com/getfile.jsp?fileid=1260609"
+        type: string
+      postgresql_core_sha256:
+        description: "Pinned host PostgreSQL core 7z SHA256"
+        required: false
+        default: "f500d3df630bb450a83699f1ad1a46e2220f50360a44c36db5d1d434078ee263"
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   pgvector:
-    runs-on: windows-2022
+    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
     timeout-minutes: 30
     env:
-      PGVECTOR_VERSION: 0.8.7
-      PGVECTOR_SHA256: cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85
-      POSTGRESQL_VERSION: 18.6
-      POSTGRESQL_MAJOR: "18"
-      POSTGRESQL_CORE_SHA256: f500d3df630bb450a83699f1ad1a46e2220f50360a44c36db5d1d434078ee263
-      POSTGRESQL_CORE_URL: https://sbp.enterprisedb.com/getfile.jsp?fileid=1260609
+      TARGET_ARCH: ${{ inputs.arch || 'x64' }}
+      CANONICAL_ARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'x86_64' }}
+      PGVECTOR_VERSION: ${{ inputs.pgvector_version || '0.8.7' }}
+      PGVECTOR_SHA256: ${{ inputs.pgvector_sha256 || 'cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85' }}
+      POSTGRESQL_VERSION: ${{ inputs.postgresql_version || '18.6' }}
+      POSTGRESQL_MAJOR: ${{ inputs.postgresql_major || '18' }}
+      POSTGRESQL_CORE_SHA256: ${{ inputs.postgresql_core_sha256 || 'f500d3df630bb450a83699f1ad1a46e2220f50360a44c36db5d1d434078ee263' }}
+      POSTGRESQL_CORE_URL: ${{ inputs.postgresql_core_url || 'https://sbp.enterprisedb.com/getfile.jsp?fileid=1260609' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          architecture: ${{ inputs.arch || 'x64' }}
       - name: Download pinned upstream inputs
         shell: pwsh
         run: |
-          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz" -OutFile "pgvector.tar.gz"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/pgvector/pgvector/archive/refs/tags/v$env:PGVECTOR_VERSION.tar.gz" -OutFile "pgvector.tar.gz"
           Invoke-WebRequest -UseBasicParsing -Uri "$env:POSTGRESQL_CORE_URL" -OutFile "postgresql-core.7z"
           $sourceHash = (Get-FileHash pgvector.tar.gz -Algorithm SHA256).Hash.ToLowerInvariant()
           $coreHash = (Get-FileHash postgresql-core.7z -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -47,26 +89,26 @@ jobs:
       - name: Build pgvector install handoff
         shell: pwsh
         run: |
-          & .\runtime-windows\build_pgvector_v2.ps1 -SourceArchive .\pgvector.tar.gz -CoreArchive .\postgresql-core.7z -OutputDir .\pgvector-build -ExpectedSourceSha256 $env:PGVECTOR_SHA256 -ExpectedCoreArchiveSha256 $env:POSTGRESQL_CORE_SHA256 -SourceVersion $env:PGVECTOR_VERSION -PostgresqlMajor $env:POSTGRESQL_MAJOR -SevenZip $env:SEVEN_ZIP
+          & .\runtime-windows\build_pgvector_v2.ps1 -Arch $env:TARGET_ARCH -SourceArchive .\pgvector.tar.gz -CoreArchive .\postgresql-core.7z -OutputDir .\pgvector-build -ExpectedSourceSha256 $env:PGVECTOR_SHA256 -ExpectedCoreArchiveSha256 $env:POSTGRESQL_CORE_SHA256 -SourceVersion $env:PGVECTOR_VERSION -PostgresqlMajor $env:POSTGRESQL_MAJOR -SevenZip $env:SEVEN_ZIP
           if ($LASTEXITCODE -ne 0) { throw "pgvector build producer failed" }
       - name: Write exact module binding
         shell: pwsh
         run: |
-          @'
-          {
-            "runtime_version": "v2",
-            "os": "windows",
-            "kind": "postgresql-extension",
-            "name": "vector",
-            "version": "0.8.7",
-            "arch": "x64",
-            "build_revision": 0,
-            "host": {"type": "postgresql", "series": "18", "abi": {"major": 18}}
-          }
-          '@ | Set-Content -LiteralPath pgvector-identity.json -Encoding utf8
-          @'
-          {"sha256": "f500d3df630bb450a83699f1ad1a46e2220f50360a44c36db5d1d434078ee263", "version": "18.6", "series": "18"}
-          '@ | Set-Content -LiteralPath pgvector-core.json -Encoding utf8
+          @{
+            runtime_version = "v2"
+            os = "windows"
+            kind = "postgresql-extension"
+            name = "vector"
+            version = $env:PGVECTOR_VERSION
+            arch = $env:TARGET_ARCH
+            build_revision = 0
+            host = @{ type = "postgresql"; series = $env:POSTGRESQL_MAJOR; abi = @{ major = [int]$env:POSTGRESQL_MAJOR } }
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath pgvector-identity.json -Encoding utf8
+          @{
+            sha256 = $env:POSTGRESQL_CORE_SHA256
+            version = $env:POSTGRESQL_VERSION
+            series = $env:POSTGRESQL_MAJOR
+          } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath pgvector-core.json -Encoding utf8
       - name: Package diagnostic module
         shell: pwsh
         run: |
@@ -74,7 +116,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pgvector module repack failed" }
       - uses: actions/upload-artifact@v4
         with:
-          name: pgvector-0.8.7-pgsql18-windows-x86_64
+          name: pgvector-${{ env.PGVECTOR_VERSION }}-pgsql${{ env.POSTGRESQL_MAJOR }}-windows-${{ env.CANONICAL_ARCH }}
           if-no-files-found: error
           path: |
             pgvector-output/**

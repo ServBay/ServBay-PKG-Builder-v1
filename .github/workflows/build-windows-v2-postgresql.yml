@@ -12,6 +12,14 @@ on:
         required: true
         default: '0'
         type: string
+      arch:
+        description: 'Target Windows architecture (x64 or arm64)'
+        required: false
+        default: 'x64'
+        type: choice
+        options:
+          - x64
+          - arm64
 
 permissions:
   contents: read
@@ -53,7 +61,7 @@ jobs:
           "suffix=$suffix" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
   build:
     needs: prepare
-    runs-on: windows-2025
+    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -84,7 +92,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL producer failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: pkg2-windows-x86_64-package-postgresql-${{ matrix.package.version }}${{ needs.prepare.outputs.suffix }}
+          name: pkg2-windows-${{ inputs.arch == 'arm64' && 'arm64' || 'x86_64' }}-package-postgresql-${{ matrix.package.version }}${{ needs.prepare.outputs.suffix }}
           path: postgresql-output/*
           if-no-files-found: error
           retention-days: 14

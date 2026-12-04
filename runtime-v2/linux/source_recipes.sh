@@ -13,11 +13,16 @@ SRC_DIR="$(cd "${3:?}" && pwd)"
 STAGED_ROOT="$(mkdir -p "${4:?}" && cd "$4" && pwd)"
 
 SERVBAY_ROOT="${SERVBAY_ROOT:-/opt/servbay}"
-COMMON="${SERVBAY_ROOT}/package/common"
+if [[ -d "${SERVBAY_ROOT}/packages/common" ]]; then
+  COMMON="${SERVBAY_ROOT}/packages/common"
+else
+  COMMON="${SERVBAY_ROOT}/package/common"
+fi
 OPENSSL_PREFIX="${COMMON}/openssl/3.5"
 JOBS="${JOBS:-$(nproc)}"
 
 export PATH="${COMMON}/bin:${OPENSSL_PREFIX}/bin:${PATH}"
+export LD_LIBRARY_PATH="${OPENSSL_PREFIX}/lib:${COMMON}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export PKG_CONFIG_PATH="${OPENSSL_PREFIX}/lib/pkgconfig:${COMMON}/lib/pkgconfig"
 export CPPFLAGS="-I${COMMON}/include -I${OPENSSL_PREFIX}/include"
 export CFLAGS="-O2 -fPIC ${CPPFLAGS}"

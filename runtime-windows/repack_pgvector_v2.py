@@ -111,8 +111,8 @@ def repack_pgvector(build_dir, identity, core, output_dir, *, seven_zip=None):
     row = package_meta._state.clean_record(identity)
     if (row["runtime_version"] != "v2" or row["os"] != "windows"
             or row["kind"] != "postgresql-extension" or row["name"] != "vector"
-            or row["arch"] != "x86_64"):
-        raise ValueError("Expected Windows v2 x86_64 pgvector identity")
+            or row["arch"] not in ("x86_64", "arm64")):
+        raise ValueError("Expected Windows v2 x86_64/arm64 pgvector identity")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", row["version"]):
         raise ValueError("pgvector version must be source major.minor.patch")
     host = row["host"]
@@ -200,7 +200,7 @@ def repack_pgvector(build_dir, identity, core, output_dir, *, seven_zip=None):
     if not output.parent.is_dir():
         raise ValueError("pgvector output parent must exist")
     tool = windows_archive._tool(seven_zip)
-    filename = f"ext-vector-{row['version']}-pgsql{host['series']}-windows-x86_64.7z"
+    filename = f"ext-vector-{row['version']}-pgsql{host['series']}-windows-{row['arch']}.7z"
     with tempfile.TemporaryDirectory(prefix="servbay-pgvector-package-") as temporary:
         temporary = Path(temporary)
         archive = temporary / filename
@@ -262,8 +262,13 @@ def _native_evidence(path, receipt):
     for key, expected_value in expected.items():
         if value.get(key) != expected_value:
             raise ValueError("pgvector native evidence differs: " + key)
-    if value["processor_architecture_code"] not in (9, 12) or value["process_environment_architecture"] != "AMD64":
-        raise ValueError("pgvector native evidence does not prove an AMD64 process")
+    expected_arch = receipt["identity"]["arch"]
+    if expected_arch == "arm64":
+        if value["processor_architecture_code"] != 12 or value["process_environment_architecture"] != "ARM64":
+            raise ValueError("pgvector native evidence does not prove an ARM64 process")
+    else:
+        if value["processor_architecture_code"] not in (9, 12) or value["process_environment_architecture"] != "AMD64":
+            raise ValueError("pgvector native evidence does not prove an AMD64 process")
     if (type(value["vector_distance_l2_squared"]) not in (int, float)
             or value["vector_distance_l2_squared"] <= 0):
         raise ValueError("pgvector native query evidence is incomplete")
@@ -310,7 +315,7 @@ def finalize_pgvector(build_dir, identity, core, native_result, source_path, sou
                 "package_sha256": diagnostic["core"]["sha256"],
                 "abi": {"major": int(diagnostic["core"]["series"])}}
         manifest = module_manifest.create_manifest(
-            host, build_dir / "install", [], ["vector"], [], arch="x86_64",
+            host, build_dir / "install", [], ["vector"], [], arch=diagnostic["identity"]["arch"],
             minimum_os=minimum_os, base=None, source_name="pgvector", os_name="windows",
             windows_compatibility=copy.deepcopy(windows_compatibility),
         )

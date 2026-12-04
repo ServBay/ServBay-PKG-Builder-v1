@@ -272,7 +272,9 @@ def prepare_php_payloads(split_source, core_identity, module_identities, core_ev
     root = layout["package_root"]
     series = root.removeprefix("php/")
     context = index.get("build_context")
-    if (not isinstance(context, dict) or context.get("arch") != "x64"
+    expected_context_arch = {"x86_64": "x64", "arm64": "arm64"}.get(core["arch"])
+    if (not isinstance(context, dict) or expected_context_arch is None
+            or context.get("arch") != expected_context_arch
             or context.get("thread_safe") not in ("nts", "ts")
             or context.get("display_version") != core["version"] or context.get("build_version") != core["version"]):
         raise ValueError("PHP core identity and original split context differ")
@@ -297,7 +299,7 @@ def prepare_php_payloads(split_source, core_identity, module_identities, core_ev
     if _sha(core_evidence["source_sha256"]) != core_asset["sha256"]:
         raise ValueError("Actual ABI evidence is not bound to this original core runtime ZIP")
     thread = "nts-" if context["thread_safe"] == "nts" else ""
-    pattern = r"php-" + re.escape(core["version"]) + "-" + thread + r"Win32-((?:vs|vc)[0-9]+)-x64\.zip"
+    pattern = r"php-" + re.escape(core["version"]) + "-" + thread + r"Win32-((?:vs|vc)[0-9]+)-" + re.escape(expected_context_arch) + r"\.zip"
     match = re.fullmatch(pattern, core_asset["original_filename"], re.I)
     if not match or context.get("core_runtime_filename") != core_asset["original_filename"]:
         raise ValueError("Original PHP runtime filename identity differs")
@@ -318,7 +320,7 @@ def prepare_php_payloads(split_source, core_identity, module_identities, core_ev
         if len(requests) != 1 or requests[0].get("ref") not in (module["version"], "v" + module["version"]):
             raise ValueError("Module version differs from the producer request")
         asset = _asset(index, "extension-runtime", name)
-        filename = f"php_{name}-{requests[0]['ref']}-{core['version']}-{context['thread_safe']}-{toolchain}-x86_64.zip"
+        filename = f"php_{name}-{requests[0]['ref']}-{core['version']}-{context['thread_safe']}-{toolchain}-{core['arch']}.zip"
         if asset["original_filename"] != filename:
             raise ValueError("Original module runtime ZIP name/version/arch/thread differs")
         modules[name] = {"identity": module, "source": _source_record(asset)}
@@ -351,7 +353,7 @@ def prepare_php_payloads(split_source, core_identity, module_identities, core_ev
         stage = temporary / "core-stage"
         stage.mkdir()
         core_files = _stage(inventories["core"], core_targets, temporary / "core-extracted", stage)
-        core_name = f"php-{core['version']}-windows-x86_64.7z"
+        core_name = f"php-{core['version']}-windows-{core['arch']}.7z"
         core_sha = _archive(stage, bundle / core_name, core_files, tool)
         host = {**expected_host, "version": core["version"], "package_sha256": core_sha}
         module_manifest._host(host)
@@ -366,7 +368,7 @@ def prepare_php_payloads(split_source, core_identity, module_identities, core_ev
             stage = temporary / (name + "-stage")
             stage.mkdir()
             module["files"] = _stage(inventories[name], targets, temporary / (name + "-extracted"), stage)
-            filename = f"ext-{name}-{module['identity']['version']}-php{series}-windows-x86_64.7z"
+            filename = f"ext-{name}-{module['identity']['version']}-php{series}-windows-{core['arch']}.7z"
             relative = "modules/" + name + "/" + filename
             archive = bundle / relative
             archive.parent.mkdir(parents=True)
@@ -465,7 +467,7 @@ def finalize_php_payloads(payload_dir, split_source, native_result, default_modu
                     audit["core"]["identity"]["name"] + "/" + audit["host"]["series"] + "/"),
                     "mode": "0644", "content": candidate["content"]}]
                 manifest = module_manifest.create_manifest(
-                    host, module_stage, configs, [name], [], arch="x86_64",
+                    host, module_stage, configs, [name], [], arch=audit["core"]["identity"]["arch"],
                     minimum_os=minimum_os, base=None, source_name=name,
                     extension_dir=audit["extension_dir"], os_name="windows",
                     windows_compatibility=windows_compatibility,

@@ -8,7 +8,8 @@ param(
     [string] $SourceVersion = '0.8.7',
     [ValidatePattern('^[1-9][0-9]*$')] [string] $PostgresqlMajor = '18',
     [string] $SevenZip = 'C:\Program Files\7-Zip\7z.exe',
-    [string] $VsDevCmd = ''
+    [string] $VsDevCmd = '',
+    [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,8 +29,9 @@ function Assert-RegularFile {
     return $item
 }
 
-function Assert-X64Pe {
-    param([string] $Path)
+function Assert-PeArch {
+    param([string] $Path, [string] $ExpectedArch = 'x64')
+    $expectedMachine = if ($ExpectedArch -eq 'arm64') { 0xAA64 } else { 0x8664 }
     $stream = [IO.File]::OpenRead($Path)
     $reader = New-Object IO.BinaryReader($stream)
     try {
@@ -39,7 +41,7 @@ function Assert-X64Pe {
         $stream.Position = $peOffset
         $signature = $reader.ReadBytes(4)
         if ([BitConverter]::ToString($signature) -ne '50-45-00-00') { throw "Expected PE header: $(Split-Path -Leaf $Path)" }
-        if ($reader.ReadUInt16() -ne 0x8664) { throw "Expected x86_64 PE machine: $(Split-Path -Leaf $Path)" }
+        if ($reader.ReadUInt16() -ne $expectedMachine) { throw "Expected $ExpectedArch PE machine: $(Split-Path -Leaf $Path)" }
     } finally {
         $reader.Dispose()
         $stream.Dispose()
@@ -68,7 +70,8 @@ if (-not (Test-Path -LiteralPath $SevenZip -PathType Leaf)) { throw '7-Zip was n
 if (-not $VsDevCmd) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw 'vswhere was not found' }
-    $installationPath = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Out-String).Trim()
+    $vcComponent = if ($Arch -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+    $installationPath = (& $vswhere -latest -products '*' -requires $vcComponent -property installationPath | Out-String).Trim()
     if (-not $installationPath) { throw 'Visual Studio C++ Build Tools were not found' }
     $VsDevCmd = Join-Path $installationPath 'Common7\Tools\VsDevCmd.bat'
 }
@@ -130,9 +133,10 @@ try {
     }
 
     $buildScript = Join-Path $work 'build.cmd'
+    $vsArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
     $buildLines = @(
         '@echo off',
-        ('call "' + $VsDevCmd + '" -arch=amd64 -host_arch=amd64'),
+        ('call "' + $VsDevCmd + '" -arch=' + $vsArch + ' -host_arch=' + $vsArch),
         'if errorlevel 1 exit /b 10',
         ('cd /d "' + $sourceRoot + '"'),
         ('set "PGROOT=' + $core.FullName + '"'),
@@ -164,7 +168,7 @@ try {
     }
     $sqlFiles = @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'sql') -File -Filter 'vector--*.sql')
     if ($sqlFiles.Count -eq 0) { throw 'Build output lacks pgvector SQL files' }
-    Assert-X64Pe $vectorDll
+    Assert-PeArch $vectorDll $Arch
 
     $install = Join-Path $pending 'install'
     foreach ($relative in 'lib', 'share\extension', 'include\server\extension\vector') {

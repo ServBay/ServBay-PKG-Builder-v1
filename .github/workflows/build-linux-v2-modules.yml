@@ -1,0 +1,298 @@
+name: Build Linux v2 Modules (PHP & PostgreSQL Extensions, Dual-Arch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      host_type:
+        description: "Module host type (php or postgresql)"
+        required: true
+        type: choice
+        options:
+          - php
+          - postgresql
+      host_series:
+        description: "Host series (e.g. 8.4 for php, 18 for postgresql)"
+        required: true
+      host_version:
+        description: "Exact host version (e.g. 8.4.12 or 18.6)"
+        required: true
+      host_package_url_x86_64:
+        description: "Pinned x86_64 host core tar.gz URL"
+        required: true
+      host_package_sha256_x86_64:
+        description: "Pinned x86_64 host core tar.gz SHA256"
+        required: true
+      host_package_url_arm64:
+        description: "Pinned arm64 host core tar.gz URL"
+        required: true
+      host_package_sha256_arm64:
+        description: "Pinned arm64 host core tar.gz SHA256"
+        required: true
+      module_name:
+        description: "Extension module name (e.g. redis, imagick, vector)"
+        required: true
+      module_version:
+        description: "Extension version (e.g. 6.1.0, 0.8.7)"
+        required: true
+      module_source_url:
+        description: "Upstream module source tarball HTTPS URL"
+        required: true
+      module_source_sha256:
+        description: "Pinned SHA256 of module source tarball"
+        required: true
+      configure_args:
+        description: "Optional extra ./configure flags for PHP PECL extensions"
+        required: false
+        default: ""
+      build_revision:
+        description: "Build revision integer (default 0)"
+        required: false
+        default: "0"
+      base_download_url:
+        description: "Public HTTPS base URL for Linux Runtime/Devlib v2"
+        required: true
+      base_version:
+        description: "Pinned Linux Runtime/Devlib v2 version"
+        required: true
+      base_sha256_runtime_x86_64:
+        description: "Pinned x86_64 Runtime tar.gz SHA256"
+        required: true
+      base_sha256_devlib_x86_64:
+        description: "Pinned x86_64 Devlib tar.gz SHA256"
+        required: true
+      base_sha256_runtime_arm64:
+        description: "Pinned arm64 Runtime tar.gz SHA256"
+        required: true
+      base_sha256_devlib_arm64:
+        description: "Pinned arm64 Devlib tar.gz SHA256"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-v2-module:
+    name: Linux v2 ${{ inputs.host_type }} ${{ inputs.host_series }} ext ${{ inputs.module_name }} ${{ inputs.module_version }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            docker_platform: linux/amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            docker_platform: linux/arm64
+
+    steps:
+      - name: Checkout Builder
+        uses: actions/checkout@v4
+
+      - name: Bootstrap pinned Linux Runtime/Devlib v2 base
+        env:
+          BASE_OS: linux
+          BASE_DOWNLOAD_URL: ${{ inputs.base_download_url }}
+          BASE_VERSION: ${{ inputs.base_version }}
+          BASE_SHA256_RUNTIME: ${{ matrix.arch == 'arm64' && inputs.base_sha256_runtime_arm64 || inputs.base_sha256_runtime_x86_64 }}
+          BASE_SHA256_DEVLIB: ${{ matrix.arch == 'arm64' && inputs.base_sha256_devlib_arm64 || inputs.base_sha256_devlib_x86_64 }}
+          SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
+        run: |
+          python3 runtime-v2/ci/bootstrap_base.py --os linux "${{ matrix.arch }}"
+
+      - name: Download & verify pinned host core and module source
+        env:
+          HOST_URL: ${{ matrix.arch == 'arm64' && inputs.host_package_url_arm64 || inputs.host_package_url_x86_64 }}
+          HOST_SHA256: ${{ matrix.arch == 'arm64' && inputs.host_package_sha256_arm64 || inputs.host_package_sha256_x86_64 }}
+          MOD_URL: ${{ inputs.module_source_url }}
+          MOD_SHA256: ${{ inputs.module_source_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p host-root mod-src mod-stage out
+          curl -fsSL "${HOST_URL}" -o host-core.tar.gz
+          [[ "$(sha256sum host-core.tar.gz | awk '{print $1}')" == "${HOST_SHA256}" ]]
+          tar -xzf host-core.tar.gz -C host-root
+          curl -fsSL "${MOD_URL}" -o mod-source.tar.gz
+          actual_mod_sha="$(sha256sum mod-source.tar.gz | awk '{print $1}')"
+          [[ "${actual_mod_sha}" == "${MOD_SHA256}" ]]
+          tar -xf mod-source.tar.gz -C mod-src --strip-components=1
+
+      - name: Compile extension inside Rocky Linux 8 container (glibc 2.28 baseline)
+        env:
+          HOST_TYPE: ${{ inputs.host_type }}
+          HOST_SERIES: ${{ inputs.host_series }}
+          HOST_VERSION: ${{ inputs.host_version }}
+          HOST_SHA256: ${{ matrix.arch == 'arm64' && inputs.host_package_sha256_arm64 || inputs.host_package_sha256_x86_64 }}
+          MOD_NAME: ${{ inputs.module_name }}
+          MOD_VERSION: ${{ inputs.module_version }}
+          CONFIGURE_ARGS: ${{ inputs.configure_args }}
+          SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --platform "${{ matrix.docker_platform }}" \
+            -e HOST_TYPE="${HOST_TYPE}" \
+            -e HOST_SERIES="${HOST_SERIES}" \
+            -e HOST_VERSION="${HOST_VERSION}" \
+            -e MOD_NAME="${MOD_NAME}" \
+            -e MOD_VERSION="${MOD_VERSION}" \
+            -e CONFIGURE_ARGS="${CONFIGURE_ARGS}" \
+            -v "${SERVBAY_BASE_FULL_PATH}:/opt/servbay:ro" \
+            -v "${PWD}:/work" \
+            -w /work \
+            rockylinux:8 \
+            bash -lc '
+              set -euo pipefail
+              dnf -y install dnf-plugins-core epel-release >/dev/null
+              dnf config-manager --set-enabled powertools >/dev/null
+              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make autoconf automake libtool pkgconfig patchelf binutils python3.11 >/dev/null
+              source /opt/rh/gcc-toolset-12/enable
+              COMMON=/opt/servbay/packages/common
+              OPENSSL_PREFIX="${COMMON}/openssl/3.5"
+              export PATH="${COMMON}/bin:${OPENSSL_PREFIX}/bin:${PATH}"
+              export LD_LIBRARY_PATH="${OPENSSL_PREFIX}/lib:${COMMON}/lib:${LD_LIBRARY_PATH:-}"
+              export PKG_CONFIG_PATH="${OPENSSL_PREFIX}/lib/pkgconfig:${COMMON}/lib/pkgconfig"
+              export CPPFLAGS="-I${COMMON}/include -I${OPENSSL_PREFIX}/include"
+              export LDFLAGS="-L${COMMON}/lib -L${OPENSSL_PREFIX}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,-rpath-link,${OPENSSL_PREFIX}/lib -Wl,--enable-new-dtags"
+              cd /work/mod-src
+              if [[ "${HOST_TYPE}" == "php" ]]; then
+                HOST_PREFIX="/work/host-root/php/${HOST_SERIES}"
+                "${HOST_PREFIX}/bin/phpize"
+                ./configure --with-php-config="${HOST_PREFIX}/bin/php-config" ${CONFIGURE_ARGS}
+                make -j"$(nproc)"
+                EXT_REL="$("${HOST_PREFIX}/bin/php-config" --extension-dir | sed "s|^.*/lib/php/extensions/|lib/php/extensions/|")"
+                mkdir -p "/work/mod-stage/${EXT_REL}"
+                cp modules/*.so "/work/mod-stage/${EXT_REL}/"
+                for f in "/work/mod-stage/${EXT_REL}"/*.so; do
+                  strip --strip-unneeded "$f" || true
+                  patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../../../../../common/lib:\$ORIGIN/../../../../../common/openssl/3.5/lib" "$f"
+                done
+              else
+                HOST_PREFIX="/work/host-root/postgresql/${HOST_SERIES}"
+                export PATH="${HOST_PREFIX}/bin:${PATH}"
+                make -j"$(nproc)" PG_CONFIG="${HOST_PREFIX}/bin/pg_config"
+                make install PG_CONFIG="${HOST_PREFIX}/bin/pg_config" DESTDIR=/work/pg-dest
+                mkdir -p /work/mod-stage
+                cp -a "/work/pg-dest${HOST_PREFIX}/." /work/mod-stage/
+                find /work/mod-stage -type f -name "*.so*" | while read -r f; do
+                  strip --strip-unneeded "$f" || true
+                  patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../../../common/lib:\$ORIGIN/../../../common/openssl/3.5/lib" "$f"
+                done
+              fi
+            '
+
+      - name: Emit schema-2 module manifest, metadata, and archive
+        id: pack
+        env:
+          HOST_TYPE: ${{ inputs.host_type }}
+          HOST_SERIES: ${{ inputs.host_series }}
+          HOST_VERSION: ${{ inputs.host_version }}
+          HOST_SHA256: ${{ matrix.arch == 'arm64' && inputs.host_package_sha256_arm64 || inputs.host_package_sha256_x86_64 }}
+          MOD_NAME: ${{ inputs.module_name }}
+          MOD_VERSION: ${{ inputs.module_version }}
+          MOD_URL: ${{ inputs.module_source_url }}
+          MOD_SHA256: ${{ inputs.module_source_sha256 }}
+          MOD_ARCH: ${{ matrix.arch }}
+          BUILD_REV: ${{ inputs.build_revision }}
+          SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
+          PRODUCER_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "${GITHUB_OUTPUT}"
+          import importlib.util, json, os, subprocess
+          from pathlib import Path
+
+          def load(name, rel):
+              spec = importlib.util.spec_from_file_location(name, Path(rel))
+              mod = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(mod)
+              return mod
+
+          module_manifest = load("mm", "runtime-v2/ci/module_manifest.py")
+          package_meta = load("pm", "runtime/ci/package_meta.py")
+
+          host_type = os.environ["HOST_TYPE"]
+          series = os.environ["HOST_SERIES"]
+          arch = os.environ["MOD_ARCH"]
+          mod_name = os.environ["MOD_NAME"]
+          mod_ver = os.environ["MOD_VERSION"]
+          kind = "php-extension" if host_type == "php" else "postgresql-extension"
+
+          if host_type == "php":
+              host_prefix = Path("host-root/php") / series
+              php_bin = host_prefix / "bin/php"
+              info = subprocess.run([str(php_bin), "-n", "-i"], check=True, capture_output=True, text=True).stdout
+              def field(label):
+                  for line in info.splitlines():
+                      if line.startswith(label + " =>"):
+                          return line.split("=>", 1)[1].strip()
+                  raise RuntimeError("Missing php -i field: " + label)
+              abi = {
+                  "module_api": int(field("PHP API")),
+                  "zend_extension_api": int(field("Zend Extension")),
+                  "extension_build": field("PHP Extension Build"),
+                  "zend_extension_build": field("Zend Extension Build"),
+                  "zts": field("Thread Safety") == "enabled",
+                  "debug": field("Debug Build") == "yes",
+              }
+              ext_dirs = list((Path("mod-stage/lib/php/extensions")).glob("*"))
+              ext_dir = ext_dirs[0].relative_to("mod-stage").as_posix()
+              directive = "zend_extension" if mod_name == "xdebug" else "extension"
+              so_name = next(p.name for p in ext_dirs[0].glob("*.so"))
+              configs = [{"scope": "config", "install_path": f"conf.d/{mod_name}.ini",
+                          "mode": "0644", "content": f"{directive}={so_name}\n"}]
+          else:
+              abi = {"major": int(series)}
+              ext_dir = None
+              configs = []
+
+          host = {
+              "type": host_type,
+              "series": series,
+              "version": os.environ["HOST_VERSION"],
+              "package_sha256": os.environ["HOST_SHA256"],
+              "abi": abi,
+          }
+          base = json.loads(Path(os.environ["SERVBAY_BASE_FULL_PATH"], "base-metadata.json").read_text())
+          producer = {
+              "commit": os.environ["PRODUCER_COMMIT"],
+              "run_id": os.environ["RUN_ID"],
+              "run_attempt": int(os.environ["RUN_ATTEMPT"]),
+          }
+          source = {
+              "path": str(Path("mod-source.tar.gz").resolve()),
+              "version": mod_ver,
+              "sha256": os.environ["MOD_SHA256"],
+              "bytes": Path("mod-source.tar.gz").stat().st_size,
+              "url": os.environ["MOD_URL"],
+          }
+          identity = {
+              "runtime_version": "v2",
+              "os": "linux",
+              "kind": kind,
+              "name": mod_name,
+              "version": mod_ver,
+              "arch": arch,
+              "build_revision": int(os.environ["BUILD_REV"]),
+              "host": {"type": host_type, "series": series, "abi": abi},
+          }
+          manifest = module_manifest.create_manifest(
+              host, Path("mod-stage"), configs, [mod_name], [],
+              arch=arch, minimum_os="2.28", base=base,
+              source_name=mod_name, extension_dir=ext_dir, os_name="linux",
+          )
+          written = module_manifest.write_package(
+              manifest, Path("mod-stage"), identity, producer, source, Path("out")
+          )
+          package_meta.minimum_os_from_elf_archive(Path(written["package"]), arch, baseline="2.28", max_glibc="2.28")
+          print("artifact_name=" + package_meta.artifact_name(identity))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.artifact_name }}
+          if-no-files-found: error
+          path: out/**
+          retention-days: 14

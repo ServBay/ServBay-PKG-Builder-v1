@@ -110,8 +110,8 @@ def _identity(identity):
     row = package_meta._state.clean_record(identity)
     if (row["runtime_version"] != "v2" or row["os"] != "windows"
             or row["kind"] != "package" or row["name"] != "postgresql"
-            or row["arch"] != "x86_64"):
-        raise ValueError("Expected a v2 Windows x86_64 PostgreSQL package identity")
+            or row["arch"] not in ("x86_64", "arm64")):
+        raise ValueError("Expected a v2 Windows x86_64/arm64 PostgreSQL package identity")
     _release_version(row["version"])
     return row
 
@@ -328,8 +328,8 @@ def prepare_postgresql_core(source, identity, output_dir, *, seven_zip=None):
                 machine_name = PE_MACHINES.get(machine, "unknown")
                 top_level_bin = path.startswith("pgsql/bin/") and "/" not in path[len("pgsql/bin/"):]
                 if top_level_bin:
-                    if machine_name != "x86_64":
-                        raise ValueError("Required PostgreSQL binary is not x86_64: " + path)
+                    if machine_name != row["arch"]:
+                        raise ValueError(f"Required PostgreSQL binary is not {row['arch']}: " + path)
                     required_binaries.append({
                         "path": layout["package_root"] + "/" + path[len("pgsql/"):],
                         "machine": machine_name,
@@ -394,7 +394,7 @@ def prepare_postgresql_core(source, identity, output_dir, *, seven_zip=None):
     return audit
 
 
-def _native_core_evidence(path, archive_sha256, archive_bytes, filename, version, layout):
+def _native_core_evidence(path, archive_sha256, archive_bytes, filename, version, layout, *, arch="x86_64"):
     release_version = _release_version(version)
     value = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(value, dict) or set(value) != _NATIVE_KEYS:
@@ -403,10 +403,16 @@ def _native_core_evidence(path, archive_sha256, archive_bytes, filename, version
         raise ValueError("Unsupported PostgreSQL native evidence schema")
     if value["archive"] != {"filename": filename, "bytes": archive_bytes, "sha256": archive_sha256}:
         raise ValueError("PostgreSQL native evidence archive differs")
-    if (value["os_architecture"] != "X64" or value["process_architecture"] != "X64"
-            or value["processor_architecture_code"] not in (9, 12)
-            or value["process_environment_architecture"] != "AMD64"):
-        raise ValueError("PostgreSQL native evidence does not prove an AMD64 process")
+    if arch == "arm64":
+        if (value["os_architecture"] != "ARM64" or value["process_architecture"] != "ARM64"
+                or value["processor_architecture_code"] != 12
+                or value["process_environment_architecture"] != "ARM64"):
+            raise ValueError("PostgreSQL native evidence does not prove an ARM64 process")
+    else:
+        if (value["os_architecture"] != "X64" or value["process_architecture"] != "X64"
+                or value["processor_architecture_code"] not in (9, 12)
+                or value["process_environment_architecture"] != "AMD64"):
+            raise ValueError("PostgreSQL native evidence does not prove an AMD64 process")
     pg_config = value["pg_config"]
     if not isinstance(pg_config, dict) or set(pg_config) != {
             "version", "bindir", "sharedir", "pkglibdir", "includedir_server"}:
@@ -459,7 +465,7 @@ def finalize_postgresql_core(package, identity, source_path, source_url, native_
     archive_sha = package_meta.sha256(package)
     archive_bytes = package.stat().st_size
     native = _native_core_evidence(native_result, archive_sha, archive_bytes, filename,
-                                   row["version"], layout)
+                                   row["version"], layout, arch=row["arch"])
     source = {"path": str(source_path), "version": row["version"],
               "sha256": package_meta.sha256(source_path), "bytes": source_path.stat().st_size,
               "url": source_url}
