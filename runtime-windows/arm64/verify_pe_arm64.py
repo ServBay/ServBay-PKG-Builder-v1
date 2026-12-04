@@ -11,21 +11,49 @@ PE_EXTENSIONS = {".exe", ".dll", ".pyd", ".ocx"}
 EXPECTED_MACHINE = {"arm64": 0xAA64, "x86_64": 0x8664}
 
 
-def pe_machine(path: Path):
+def pe_info(path: Path):
+    """Return (machine, is_clr_ilonly) for a PE file, or None if not PE."""
     with path.open("rb") as handle:
-        data = handle.read(4096)
-    if len(data) < 64 or data[:2] != b"MZ":
-        return None
-    offset = struct.unpack_from("<I", data, 60)[0]
-    if offset + 6 > len(data):
-        with path.open("rb") as handle:
-            handle.seek(offset)
-            pe_hdr = handle.read(6)
-    else:
-        pe_hdr = data[offset:offset + 6]
-    if len(pe_hdr) < 6 or pe_hdr[:4] != b"PE\0\0":
-        return None
-    return struct.unpack_from("<H", pe_hdr, 4)[0]
+        head = handle.read(64)
+        if len(head) < 64 or head[:2] != b"MZ":
+            return None
+        offset = struct.unpack_from("<I", head, 60)[0]
+        handle.seek(offset)
+        pe_sig_coff = handle.read(24)
+        if len(pe_sig_coff) < 24 or pe_sig_coff[:4] != b"PE\0\0":
+            return None
+        machine, num_sections = struct.unpack_from("<HH", pe_sig_coff, 4)
+        opt_size = struct.unpack_from("<H", pe_sig_coff, 20)[0]
+        opt = handle.read(opt_size)
+        is_clr_ilonly = False
+        if len(opt) >= 2:
+            magic = struct.unpack_from("<H", opt, 0)[0]
+            dd_off = 96 if magic == 0x010B else (112 if magic == 0x020B else None)
+            if dd_off is not None and len(opt) >= dd_off + 15 * 8:
+                clr_rva, clr_size = struct.unpack_from("<II", opt, dd_off + 14 * 8)
+                if clr_rva > 0 and clr_size >= 72:
+                    sec_data = handle.read(num_sections * 40)
+                    for i in range(num_sections):
+                        s_off = i * 40
+                        if s_off + 40 > len(sec_data):
+                            break
+                        vsize, vrva, rsize, rptr = struct.unpack_from("<IIII", sec_data, s_off + 8)
+                        span = max(vsize, rsize)
+                        if vrva <= clr_rva < vrva + span:
+                            handle.seek(rptr + (clr_rva - vrva))
+                            cor20 = handle.read(20)
+                            if len(cor20) >= 20:
+                                flags = struct.unpack_from("<I", cor20, 16)[0]
+                                # COMIMAGE_FLAGS_ILONLY (0x1) & not 32BITREQUIRED (0x2)
+                                if (flags & 0x1) and not (flags & 0x2):
+                                    is_clr_ilonly = True
+                            break
+        return machine, is_clr_ilonly
+
+
+def pe_machine(path: Path):
+    info = pe_info(path)
+    return None if info is None else info[0]
 
 
 def verify_tree(root: Path, arch: str, *, allow_x64_prism=False):
@@ -37,10 +65,13 @@ def verify_tree(root: Path, arch: str, *, allow_x64_prism=False):
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in PE_EXTENSIONS:
             continue
-        machine = pe_machine(path)
-        if machine is None:
+        info = pe_info(path)
+        if info is None:
             continue
+        machine, is_clr_ilonly = info
         checked += 1
+        if arch == "arm64" and machine == 0x014C and is_clr_ilonly:
+            continue
         if machine not in allowed:
             failures.append(f"{path.relative_to(root)}: unexpected PE machine {machine:#06x} (expected {expected:#06x})")
     if checked == 0:
