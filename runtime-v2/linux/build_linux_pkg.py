@@ -10,6 +10,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -31,6 +32,58 @@ def _load(name, rel):
 
 package_layout = _load("linux_v2_layout", "runtime/ci/package_layout.py")
 package_meta = _load("linux_v2_meta", "runtime/ci/package_meta.py")
+
+
+
+def _build_core_manifest(name: str, version: str, payload_root: Path, meta: dict):
+    if name not in ("php", "postgresql"):
+        return None
+    if name == "postgresql":
+        major = str(meta["major"])
+        host = {
+            "type": "postgresql",
+            "series": major,
+            "version": version,
+            "abi": {"major": int(major)},
+        }
+    else:
+        series = str(meta["major"])
+        inc = payload_root / "include" / "php"
+        zm = (inc / "Zend" / "zend_modules.h").read_text(encoding="utf-8", errors="replace")
+        ze = (inc / "Zend" / "zend_extensions.h").read_text(encoding="utf-8", errors="replace")
+        pc = (inc / "main" / "php_config.h").read_text(encoding="utf-8", errors="replace")
+        m_mod = re.search(r"#define\s+ZEND_MODULE_API_NO\s+(\d+)", zm)
+        m_ext = re.search(r"#define\s+ZEND_EXTENSION_API_NO\s+(\d+)", ze)
+        if not m_mod or not m_ext:
+            raise ValueError("Unable to extract PHP ZEND_MODULE_API_NO / ZEND_EXTENSION_API_NO from staged headers")
+        module_api = int(m_mod.group(1))
+        zend_ext_api = int(m_ext.group(1))
+        zts = bool(re.search(r"^\s*#define\s+ZTS\s+1\b", pc, re.M))
+        debug = bool(re.search(r"^\s*#define\s+ZEND_DEBUG\s+1\b", pc, re.M))
+        suffix = ("ZTS" if zts else "NTS") + (",debug" if debug else "")
+        host = {
+            "type": "php",
+            "series": series,
+            "version": version,
+            "abi": {
+                "module_api": module_api,
+                "zend_extension_api": zend_ext_api,
+                "extension_build": f"API{module_api},{suffix}",
+                "zend_extension_build": f"API{zend_ext_api},{suffix}",
+                "zts": zts,
+                "debug": debug,
+            },
+        }
+    return {
+        "schema_version": 2,
+        "os": "linux",
+        "arch": meta["arch"],
+        "minimum_os": meta["minimum_os"],
+        "base": meta["base"],
+        "host": host,
+        "dependencies": [],
+        "default_modules": [],
+    }
 
 
 def pack_staged_linux_package(
@@ -93,6 +146,9 @@ def pack_staged_linux_package(
         meta = package_meta.create_meta(
             archive_path, identity, producer, base, actual_min_os, source=source
         )
+        core_manifest = _build_core_manifest(layout["name"], version, payload_root, meta)
+        if core_manifest is not None:
+            meta["package_manifest"] = core_manifest
         meta_path = tmp_dir / "meta.json"
         meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
