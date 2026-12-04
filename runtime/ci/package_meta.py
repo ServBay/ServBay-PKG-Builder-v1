@@ -125,6 +125,9 @@ def _parse_elf_glibc_and_arch(data):
     if len(data) < 64 or data[:4] != b"\x7fELF":
         return None
     ei_class, ei_data = data[4], data[5]
+    endian = ">" if ei_data == 2 else "<"
+    if struct.unpack_from(endian + "H", data, 16)[0] == 1:  # ET_REL (e.g. Go *.syso/*.o)
+        return None
     if ei_class != 2 or ei_data != 1:
         raise ValueError("Only 64-bit little-endian ELF binaries are supported for Linux v2")
     e_type, e_machine = struct.unpack_from("<HH", data, 16)
