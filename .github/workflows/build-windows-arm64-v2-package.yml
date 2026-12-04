@@ -74,6 +74,9 @@ jobs:
           if [[ "${PKG}" == "redis" || "${PKG}" == "pinggy" ]]; then
             extra_args+=(--allow-prism-x64)
           fi
+          if [[ "${PKG}" == "dotnetsdk" ]]; then
+            extra_args+=(--allow-cross-shims)
+          fi
           python3 runtime-windows/arm64/verify_pe_arm64.py --root verify-extract --arch arm64 "${extra_args[@]}"
           rm -rf verify-extract
 

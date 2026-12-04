@@ -56,7 +56,21 @@ def pe_machine(path: Path):
     return None if info is None else info[0]
 
 
-def verify_tree(root: Path, arch: str, *, allow_x64_prism=False):
+CROSS_TARGET_SHIM_PARTS = (
+    "/TestHostNetFramework/",
+    "/shims/",
+    "/DotnetTools/",
+    "/Extensions/dump/DumpMinitool.x86.exe",
+    "/pip/_vendor/distlib/",
+)
+
+
+def _is_cross_target_shim(rel_posix: str) -> bool:
+    padded = "/" + rel_posix
+    return any(part in padded for part in CROSS_TARGET_SHIM_PARTS)
+
+
+def verify_tree(root: Path, arch: str, *, allow_x64_prism=False, allow_cross_shims=False):
     expected = EXPECTED_MACHINE[arch]
     allowed = {expected}
     if arch == "arm64" and allow_x64_prism:
@@ -72,6 +86,8 @@ def verify_tree(root: Path, arch: str, *, allow_x64_prism=False):
         checked += 1
         if arch == "arm64" and machine == 0x014C and is_clr_ilonly:
             continue
+        if arch == "arm64" and allow_cross_shims and _is_cross_target_shim(path.relative_to(root).as_posix()):
+            continue
         if machine not in allowed:
             failures.append(f"{path.relative_to(root)}: unexpected PE machine {machine:#06x} (expected {expected:#06x})")
     if checked == 0:
@@ -85,8 +101,14 @@ def main():
     parser.add_argument("--arch", choices=("arm64", "x86_64"), default="arm64")
     parser.add_argument("--allow-prism-x64", action="store_true",
                         help="Explicitly allow x86_64 PE binaries for verified Prism-compat packages (redis, pinggy)")
+    parser.add_argument("--allow-cross-shims", action="store_true",
+                        help="Allow official upstream cross-target SDK shims (e.g. .NET SDK TestHostNetFramework/DotnetTools)")
     args = parser.parse_args()
-    checked, failures = verify_tree(Path(args.root), args.arch, allow_x64_prism=args.allow_prism_x64)
+    checked, failures = verify_tree(
+        Path(args.root), args.arch,
+        allow_x64_prism=args.allow_prism_x64,
+        allow_cross_shims=args.allow_cross_shims,
+    )
     if failures:
         for item in failures:
             print(f"[FAIL] {item}", file=sys.stderr)
