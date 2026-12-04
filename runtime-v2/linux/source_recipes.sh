@@ -122,10 +122,14 @@ build_nginx() {
 
 build_redis() {
   cd "${SRC_DIR}"
-  make -j"${JOBS}" BUILD_TLS=yes USE_SYSTEMD=no \
-    OPENSSL_PREFIX="${OPENSSL_PREFIX}" \
-    CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
-  make PREFIX="${DEST}" install
+  # Keep Redis's own bundled jemalloc/hiredis include order (do not shadow with COMMON/include)
+  # and pass BUILD_TLS=yes + OPENSSL_PREFIX consistently to both build and install.
+  (
+    unset CPPFLAGS CFLAGS CXXFLAGS LDFLAGS
+    make -j"${JOBS}" BUILD_TLS=yes USE_SYSTEMD=no OPENSSL_PREFIX="${OPENSSL_PREFIX}" \
+      REDIS_LDFLAGS="-Wl,-rpath-link,${OPENSSL_PREFIX}/lib -Wl,--enable-new-dtags"
+    make PREFIX="${DEST}" BUILD_TLS=yes USE_SYSTEMD=no OPENSSL_PREFIX="${OPENSSL_PREFIX}" install
+  )
 }
 
 build_memcached() {

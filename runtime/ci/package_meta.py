@@ -214,7 +214,8 @@ def minimum_os_from_elf_archive(package_path, expected_arch, baseline="2.28", ma
                     continue
                 payload = magic + handle.read()
             info = _parse_elf_glibc_and_arch(payload)
-            if info is None:
+            if info is None or info["e_type"] not in (2, 3):
+                # Skip ET_REL (e.g. Go cross-compile *.syso/*.o) — gate only ET_EXEC/ET_DYN runtime binaries.
                 continue
             if info["e_machine"] != expected_machine:
                 raise ValueError(f"ELF architecture mismatch in {member.name}: e_machine={info['e_machine']:#x}")
