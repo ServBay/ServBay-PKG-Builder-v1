@@ -417,6 +417,7 @@ def main():
     parser.add_argument("--source-url", help="Override upstream download URL")
     parser.add_argument("--expected-sha256", help="Verify input archive SHA256")
     parser.add_argument("--staged-root", type=Path)
+    parser.add_argument("--save-source-to", type=Path, help="Persist downloaded source archive to this path")
     args = parser.parse_args()
 
     if args.list:
@@ -443,6 +444,11 @@ def main():
             staged_root=args.staged_root,
             expected_sha256=args.expected_sha256,
         )
+        if args.save_source_to:
+            dest = args.save_source_to.resolve()
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(archive_path, dest)
+            result["source_path"] = str(dest)
         result["source_url"] = url
         print(json.dumps(result, indent=2))
     return 0

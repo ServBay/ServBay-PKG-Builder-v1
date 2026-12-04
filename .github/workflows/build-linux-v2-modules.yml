@@ -49,23 +49,29 @@ on:
         required: false
         default: "0"
       base_download_url:
-        description: "Public HTTPS base URL for Linux Runtime/Devlib v2"
-        required: true
+        description: "Public HTTPS base URL for Linux Runtime/Devlib v2 (defaults to vars.BASE_V2_DOWNLOAD_URL)"
+        required: false
+        default: ""
       base_version:
-        description: "Pinned Linux Runtime/Devlib v2 version"
-        required: true
+        description: "Pinned Linux Runtime/Devlib v2 version (defaults to vars.BASE_V2_LINUX_VERSION)"
+        required: false
+        default: ""
       base_sha256_runtime_x86_64:
-        description: "Pinned x86_64 Runtime tar.gz SHA256"
-        required: true
+        description: "Pinned x86_64 Runtime tar.gz SHA256 (defaults to vars.BASE_V2_LINUX_SHA256_RUNTIME_X86_64)"
+        required: false
+        default: ""
       base_sha256_devlib_x86_64:
-        description: "Pinned x86_64 Devlib tar.gz SHA256"
-        required: true
+        description: "Pinned x86_64 Devlib tar.gz SHA256 (defaults to vars.BASE_V2_LINUX_SHA256_DEVLIB_X86_64)"
+        required: false
+        default: ""
       base_sha256_runtime_arm64:
-        description: "Pinned arm64 Runtime tar.gz SHA256"
-        required: true
+        description: "Pinned arm64 Runtime tar.gz SHA256 (defaults to vars.BASE_V2_LINUX_SHA256_RUNTIME_ARM64)"
+        required: false
+        default: ""
       base_sha256_devlib_arm64:
-        description: "Pinned arm64 Devlib tar.gz SHA256"
-        required: true
+        description: "Pinned arm64 Devlib tar.gz SHA256 (defaults to vars.BASE_V2_LINUX_SHA256_DEVLIB_ARM64)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -92,10 +98,10 @@ jobs:
       - name: Bootstrap pinned Linux Runtime/Devlib v2 base
         env:
           BASE_OS: linux
-          BASE_DOWNLOAD_URL: ${{ inputs.base_download_url }}
-          BASE_VERSION: ${{ inputs.base_version }}
-          BASE_SHA256_RUNTIME: ${{ matrix.arch == 'arm64' && inputs.base_sha256_runtime_arm64 || inputs.base_sha256_runtime_x86_64 }}
-          BASE_SHA256_DEVLIB: ${{ matrix.arch == 'arm64' && inputs.base_sha256_devlib_arm64 || inputs.base_sha256_devlib_x86_64 }}
+          BASE_DOWNLOAD_URL: ${{ inputs.base_download_url || vars.BASE_V2_DOWNLOAD_URL }}
+          BASE_VERSION: ${{ inputs.base_version || vars.BASE_V2_LINUX_VERSION }}
+          BASE_SHA256_RUNTIME: ${{ matrix.arch == 'arm64' && (inputs.base_sha256_runtime_arm64 || vars.BASE_V2_LINUX_SHA256_RUNTIME_ARM64) || (inputs.base_sha256_runtime_x86_64 || vars.BASE_V2_LINUX_SHA256_RUNTIME_X86_64) }}
+          BASE_SHA256_DEVLIB: ${{ matrix.arch == 'arm64' && (inputs.base_sha256_devlib_arm64 || vars.BASE_V2_LINUX_SHA256_DEVLIB_ARM64) || (inputs.base_sha256_devlib_x86_64 || vars.BASE_V2_LINUX_SHA256_DEVLIB_X86_64) }}
           SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
         run: |
           python3 runtime-v2/ci/bootstrap_base.py --os linux "${{ matrix.arch }}"
@@ -255,7 +261,12 @@ jobs:
               "package_sha256": os.environ["HOST_SHA256"],
               "abi": abi,
           }
-          base = json.loads(Path(os.environ["SERVBAY_BASE_FULL_PATH"], "base-metadata.json").read_text())
+          marker = json.loads(Path(os.environ["SERVBAY_BASE_FULL_PATH"], ".bootstrap-v2.json").read_text())
+          base = {
+              "version": marker["version"],
+              "runtime_sha256": marker["runtime_sha256"],
+              "devlib_sha256": marker["devlib_sha256"],
+          }
           producer = {
               "commit": os.environ["PRODUCER_COMMIT"],
               "run_id": os.environ["RUN_ID"],
