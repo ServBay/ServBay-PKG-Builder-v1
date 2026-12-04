@@ -31,14 +31,14 @@ SUPPORTED = {
     "nginx", "redis", "python", "node", "composer",
     "go", "ruby", "openjdk", "maven", "mysql", "mariadb", "mongodb",
     "apache", "git", "openssl", "phpmyadmin", "mongosh", "mongotools",
-    "ai-gateway", "disk-cleaner", "adminer",
+    "ai-gateway", "disk-cleaner", "adminer", "dotnetsdk",
     "mailpit", "ollama", "minio", "meilisearch", "memcached", "rust",
     "deno", "bun", "caddy", "cloudflared", "frp", "ngrok", "pinggy",
 }
 TREE_PRESERVING = {
     "go", "ruby", "openjdk", "maven", "mysql", "mariadb", "mongodb",
     "apache", "git", "openssl", "phpmyadmin", "mongosh", "mongotools",
-    "ai-gateway", "disk-cleaner", "memcached",
+    "ai-gateway", "disk-cleaner", "memcached", "dotnetsdk",
 }
 ROOT_BINARY = {
     "mailpit", "ollama", "minio", "meilisearch",

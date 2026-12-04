@@ -19,8 +19,11 @@ _spec.loader.exec_module(_metadata)
 # Recipe aliases are distinct from display labels and public package IDs.
 _ALIASES = {"java": "openjdk", "httpd": "apache"}
 _WINDOWS_UNSUPPORTED = {"typesense"}
+_WINDOWS_ARM64_UNSUPPORTED = {"mongodb", "mongosh", "mongotools"}
+_YES_BUILTIN_REMOVED = {"ai-gateway", "disk-cleaner", "mcp"}
 _PLATFORMS = {"windows": "windows", "Windows": "windows",
-              "macos": "macos", "macOS": "macos"}
+              "macos": "macos", "macOS": "macos",
+              "linux": "linux", "Linux": "linux"}
 _VERSION = re.compile(r"[0-9][A-Za-z0-9]*(?:[._+-][A-Za-z0-9]+)*")
 
 # Each row defines: versioned directory, Windows entrypoint, macOS entrypoint.
@@ -49,7 +52,7 @@ _PACKAGES = {
     "git": (False, "cmd/git.exe", "bin/git"),
     "openssl": (False, "bin/openssl.exe", "bin/openssl"),
     "memcached": (False, "bin/memcached.exe", "bin/memcached"),
-    "dotnetsdk": (True, None, "dotnet"),
+    "dotnetsdk": (True, "dotnet.exe", "dotnet"),
     "mono": (True, None, "bin/mono"),
     "composer": (True, "bin/composer", "bin/composer"),
     "maven": (False, "bin/mvn.cmd", "bin/mvn"),
@@ -57,14 +60,13 @@ _PACKAGES = {
     "bun": (False, "bin/bun.exe", "bin/bun"),
     "adminer": (False, "index.php", "index.php"),
     "phpmyadmin": (False, "index.php", "index.php"),
-    "mcp": (False, "bin/servbay-mcp.exe", "bin/servbay-mcp"),
     "ai-gateway": (False, "bin/servbay-ai-gateway.exe", "bin/servbay-ai-gateway"),
     "disk-cleaner": (False, "bin/servbay-diskcleaner.exe", "bin/servbay-diskcleaner"),
+    "mcp": (False, "bin/servbay-mcp.exe", "bin/servbay-mcp"),
     "nginx": (False, "sbin/nginx.exe", "sbin/nginx"),
     "apache": (False, "bin/httpd.exe", "sbin/httpd"),
     "caddy": (False, "bin/caddy.exe", "bin/caddy"),
     "rust": (False, "bin/rustc.exe", "bin/rustc"),
-    "simple-acme": (False, "wacs.exe", None),
     "cloudflared": (False, "bin/cloudflared.exe", "bin/cloudflared"),
     "frp": (False, "bin/frpc.exe", "bin/frpc"),
     "ngrok": (False, "bin/ngrok.exe", "bin/ngrok"),
@@ -93,13 +95,15 @@ def package_layout(name, version, *, os, arch):
         raise ValueError(f"Unsupported package OS: {os!r}")
     platform = _PLATFORMS[os]
     architecture = normalize_arch(arch)
-    if platform == "windows" and architecture != "x86_64":
-        raise ValueError("Windows v2 layouts currently support only x86_64")
     if not isinstance(name, str):
         raise ValueError(f"Unsupported package name: {name!r}")
     name = _ALIASES.get(name, name)
     if platform == "windows" and name in _WINDOWS_UNSUPPORTED:
         raise ValueError(f"No verified Windows producer for {name}")
+    if platform == "windows" and architecture == "arm64" and name in _WINDOWS_ARM64_UNSUPPORTED:
+        raise ValueError(f"Package {name!r} is intentionally excluded on Windows arm64")
+    if (platform == "linux" or (platform == "windows" and architecture == "arm64")) and name in _YES_BUILTIN_REMOVED:
+        raise ValueError(f"Package {name!r} is built into ServBay Yes! and not packaged for {platform}/{architecture}")
     if name not in _PACKAGES:
         raise ValueError(f"No verified v2 package layout: {name!r}")
     if not isinstance(version, str) or not _VERSION.fullmatch(version):

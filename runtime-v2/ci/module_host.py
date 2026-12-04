@@ -6,6 +6,7 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import struct
 import subprocess
 import stat
 import tarfile
@@ -155,7 +156,16 @@ def _within(path, prefix, label):
 
 
 def _architecture(binary, arch):
-    if arch not in ("x86_64", "arm64") or _run(["/usr/bin/lipo", "-archs", binary]).split() != [arch]:
+    if arch not in ("x86_64", "arm64"):
+        raise ValueError("Exact host architecture differs from requested module")
+    with Path(binary).open("rb") as handle:
+        header = handle.read(20)
+    if header[:4] == b"\x7fELF":
+        expected = 0x3E if arch == "x86_64" else 0xB7
+        if len(header) < 20 or header[4] != 2 or header[5] != 1 or struct.unpack_from("<H", header, 18)[0] != expected:
+            raise ValueError("Exact host ELF architecture differs from requested module")
+        return
+    if _run(["/usr/bin/lipo", "-archs", binary]).split() != [arch]:
         raise ValueError("Exact host architecture differs from requested module")
 
 

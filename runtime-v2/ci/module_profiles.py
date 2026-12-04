@@ -16,18 +16,23 @@ _spec.loader.exec_module(_inventory)
 
 
 def module_records(host, arch, config=None, revision=0, *, os_name="macos"):
-    if os_name not in ("macos", "windows") or (os_name == "windows" and config is None):
+    if os_name not in ("macos", "windows", "linux") or (os_name == "windows" and config is None):
         raise ValueError("Windows modules need an explicit Windows profile")
     if os_name == "windows":
         arch = {"x64": "x86_64"}.get(arch, arch)
-        if arch != "x86_64":
+        if arch not in ("x86_64", "arm64"):
             raise ValueError("Unsupported Windows module architecture")
     host = _inventory._host(copy.deepcopy(host))
     if arch not in ("x86_64", "arm64") or type(revision) is not int or revision < 0:
         raise ValueError("Modules need an explicit supported architecture and revision")
-    config = Path(config) if config else Path(__file__).parents[1] / "config/modules.json"
+    if config is not None:
+        config = Path(config)
+    elif os_name == "linux" and (Path(__file__).parents[1] / "config/modules-linux.json").is_file():
+        config = Path(__file__).parents[1] / "config/modules-linux.json"
+    else:
+        config = Path(__file__).parents[1] / "config/modules.json"
     profile = json.loads(config.read_text())
-    if profile.get("schema_version") != 1 or profile.get("os", "macos") != os_name:
+    if profile.get("schema_version") != 1 or profile.get("os", os_name if os_name == "linux" and config.name == "modules.json" else "macos") != os_name:
         raise ValueError("Unsupported module profile schema")
     selected = profile.get("hosts", {}).get(host["type"], {}).get(host["series"])
     if not isinstance(selected, dict):
@@ -72,7 +77,7 @@ def catalog_rows(payload):
 
 
 def read_catalog(url, arch, *, os_name="macos"):
-    if os_name not in ("macos", "windows"):
+    if os_name not in ("macos", "windows", "linux"):
         raise ValueError("Unsupported module catalog OS")
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
@@ -93,7 +98,7 @@ def _os_version(value):
 
 
 def select_modules(records, catalog, base, minimum_os, *, os_name="macos", windows_compatibility=None):
-    if os_name not in ("macos", "windows"):
+    if os_name not in ("macos", "windows", "linux"):
         raise ValueError("Unsupported module catalog OS")
     _os_version(minimum_os)
     if os_name == "windows":
@@ -114,7 +119,7 @@ def select_modules(records, catalog, base, minimum_os, *, os_name="macos", windo
                     row.get("os"), row.get("runtimeVersion"), row.get("buildRevision")) != (
                     {"php": "php-ext", "postgresql": "pgsql-ext"}[record["host"]["type"]],
                     record["name"], record["version"], record["host"]["series"], record["arch"],
-                    {"macos": "macOS", "windows": "Windows"}[os_name], "v2", record["build_revision"]):
+                    {"macos": "macOS", "windows": "Windows", "linux": "Linux"}[os_name], "v2", record["build_revision"]):
                 continue
             manifest = row.get("config", {}).get("module_manifest") if isinstance(row.get("config"), dict) else None
             if not isinstance(manifest, dict):

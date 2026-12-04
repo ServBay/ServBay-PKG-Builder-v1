@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -43,10 +44,31 @@ def extract_base(path, destination):
         archive.extractall(destination)
 
 
-def verify_base(root, arch):
+def verify_base(root, arch, *, os_name="macos"):
     common = root / "packages/common"
     if not (common / "include").is_dir() or not (common / "lib").is_dir():
         raise ValueError("The v2 base needs both Runtime libraries and Devlib headers")
+    if os_name == "linux":
+        expected_machine = {"x86_64": 0x3E, "arm64": 0xB7}.get(arch)
+        if expected_machine is None:
+            raise ValueError(f"Unsupported Linux base architecture: {arch}")
+        elf_count = 0
+        for path in common.rglob("*"):
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open("rb") as handle:
+                header = handle.read(20)
+            if header[:4] != b"\x7fELF":
+                continue
+            if len(header) < 20 or header[4] != 2 or header[5] != 1:
+                raise ValueError(f"Unsupported ELF class/endianness in build base: {path.relative_to(root)}")
+            machine = struct.unpack_from("<H", header, 18)[0]
+            if machine != expected_machine:
+                raise ValueError(f"Wrong Linux build-base architecture: {path.relative_to(root)}: {machine:#x}")
+            elf_count += 1
+        if not elf_count:
+            raise ValueError("No ELF Runtime libraries found in the Linux v2 base")
+        return
     macho = 0
     magics = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
               b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
@@ -74,7 +96,10 @@ def verify_base(root, arch):
         raise ValueError("No Mach-O Runtime libraries found in the v2 base")
 
 
-def bootstrap(arch, env):
+def bootstrap(arch, env, *, os_name=None):
+    os_name = os_name or env.get("BASE_OS", "macos")
+    if os_name not in ("macos", "linux"):
+        raise ValueError(f"Unsupported build-base OS: {os_name}")
     required = ("BASE_DOWNLOAD_URL", "BASE_VERSION", "BASE_SHA256_RUNTIME", "BASE_SHA256_DEVLIB")
     for field in required:
         if not env.get(field):
@@ -89,17 +114,21 @@ def bootstrap(arch, env):
         raise ValueError("BASE_DOWNLOAD_URL must be a public HTTPS archive location")
     identity = {"runtime_version": "v2", "arch": arch, "version": env["BASE_VERSION"],
                 "runtime_sha256": env["BASE_SHA256_RUNTIME"], "devlib_sha256": env["BASE_SHA256_DEVLIB"]}
-    base = Path(env.get("SERVBAY_BASE_FULL_PATH", "/Applications/ServBay")).absolute()
+    if os_name == "linux":
+        identity["os"] = "linux"
+    default_root = "/opt/servbay" if os_name == "linux" else "/Applications/ServBay"
+    default_subpath = f"Linux/runtime/{arch}" if os_name == "linux" else f"macOS/runtime/{arch}"
+    base = Path(env.get("SERVBAY_BASE_FULL_PATH", default_root)).absolute()
     marker = base / ".bootstrap-v2.json"
     if marker.is_file():
         if json.loads(marker.read_text()) != identity:
             raise ValueError("The restored v2 base identity differs from the requested archives")
-        verify_base(base, arch)
+        verify_base(base, arch, os_name=os_name)
     else:
         if base.exists() and (base.is_symlink() or any(base.iterdir())):
             raise ValueError(f"Refusing to replace an existing unverified build environment: {base}")
         base.parent.mkdir(parents=True, exist_ok=True)
-        subpath = env.get("BASE_REMOTE_SUBPATH", f"macOS/runtime/{arch}")
+        subpath = env.get("BASE_REMOTE_SUBPATH", default_subpath)
         if ".." in PurePosixPath(subpath).parts or subpath.startswith("/"):
             raise ValueError("Invalid BASE_REMOTE_SUBPATH")
         # This temporary candidate is owned solely by this invocation.
@@ -117,7 +146,7 @@ def bootstrap(arch, env):
                 if sha256(target) != expected:
                     raise ValueError(f"SHA256 mismatch for {kind}")
                 extract_base(target, candidate)
-            verify_base(candidate, arch)
+            verify_base(candidate, arch, os_name=os_name)
             (candidate / marker.name).write_text(json.dumps(identity, sort_keys=True) + "\n")
             os.replace(candidate, base)
     print(f"devlib_version={identity['version']}")
@@ -129,8 +158,9 @@ def bootstrap(arch, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=("x86_64", "arm64"))
+    parser.add_argument("--os", dest="os_name", choices=("macos", "linux"), default=None)
     args = parser.parse_args()
-    bootstrap(args.arch, os.environ)
+    bootstrap(args.arch, os.environ, os_name=args.os_name)
 
 
 if __name__ == "__main__":

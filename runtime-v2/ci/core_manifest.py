@@ -150,6 +150,8 @@ def finalize_core(candidate, package, module_meta_paths, external_candidates, pr
     if os_name == 'windows':
         meta['package_manifest'].update(os=os_name, layout='servbay-v2', layout_version=1, windows_compatibility=copy.deepcopy(meta['windows_compatibility']))
     else:
+        if os_name == 'linux':
+            meta['package_manifest']['os'] = 'linux'
         meta['package_manifest']['base'] = copy.deepcopy(meta['base'])
     output_dir = Path(output_dir)
     if output_dir.exists():

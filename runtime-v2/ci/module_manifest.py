@@ -26,7 +26,7 @@ _spec.loader.exec_module(_windows)
 
 
 def _platform(manifest, expected_os):
-    if expected_os not in ("macos", "windows") or manifest.get("os", "macos") != expected_os:
+    if expected_os not in ("macos", "windows", "linux") or manifest.get("os", "macos") != expected_os:
         raise ValueError("Module manifest and outer OS differ")
     return expected_os
 
@@ -144,7 +144,7 @@ def _link_destination(name, target):
 def create_manifest(host, staging, config_files, provides, dependencies, *, arch, minimum_os,
                     base, source_name, extension_dir=None, os_name="macos", windows_compatibility=None):
     host = _host(copy.deepcopy(host))
-    if os_name not in ("macos", "windows"):
+    if os_name not in ("macos", "windows", "linux"):
         raise ValueError("Unsupported module OS")
     if os_name == "windows":
         if base is not None:
@@ -166,7 +166,7 @@ def create_manifest(host, staging, config_files, provides, dependencies, *, arch
         if mode & ~0o777:
             raise ValueError("Module payload has unsupported set-id mode")
         row = {"scope": "host", "archive_path": name,
-               "install_path": posixpath.join(extension_dir, name) if host["type"] == "php" and os_name == "macos" else name,
+               "install_path": posixpath.join(extension_dir, name) if host["type"] == "php" and os_name in ("macos", "linux") else name,
                "mode": f"0{mode:03o}"}
         if path.is_symlink():
             target = os.readlink(path)
@@ -191,6 +191,8 @@ def create_manifest(host, staging, config_files, provides, dependencies, *, arch
                      windows_compatibility=copy.deepcopy(windows_compatibility))
         if host["type"] == "php":
             value["extension_dir"] = _windows_extension_dir(host, extension_dir)
+    elif os_name == "linux":
+        value["os"] = "linux"
     _validate_inventory(value, expected_os=os_name)
     return value
 
@@ -205,8 +207,8 @@ def _validate_inventory(manifest, *, expected_os="macos"):
     if not isinstance(manifest.get("minimum_os"), str) or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", manifest["minimum_os"]):
         raise ValueError("Module minimum OS is required")
     if os_name == "windows":
-        if "base" in manifest or manifest["arch"] != "x86_64":
-            raise ValueError("Windows modules require x86_64 and no base")
+        if "base" in manifest or manifest["arch"] not in ("x86_64", "arm64"):
+            raise ValueError("Windows modules require x86_64/arm64 and no base")
         if (manifest.get("layout") != "servbay-v2" or type(manifest.get("layout_version")) is not int
                 or manifest["layout_version"] != 1):
             raise ValueError("Windows module layout differs")
@@ -251,7 +253,7 @@ def _validate_inventory(manifest, *, expected_os="macos"):
             _link_destination(name, row.get("target"))
         elif row.get("type") != "file":
             raise ValueError("Unsupported owned module file type")
-        if os_name == "macos" and host["type"] == "php" and (row["scope"] != "host" or "/" in name or not name.endswith(".so")):
+        if os_name in ("macos", "linux") and host["type"] == "php" and (row["scope"] != "host" or "/" in name or not name.endswith(".so")):
             raise ValueError("PHP modules keep the actual flat SO archive format")
     for name, row in names.items():
         if row["type"] == "symlink":
@@ -356,7 +358,10 @@ def write_package(manifest, staging, identity, producer, source, output_dir, *, 
                         info.size = path.stat().st_size
                         with path.open("rb") as handle:
                             archive.addfile(info, handle)
-            manifest["minimum_os"] = _metadata.minimum_os_from_archive(package, manifest["minimum_os"])
+            if row["os"] == "linux":
+                manifest["minimum_os"] = _metadata.minimum_os_from_elf_archive(package, row["arch"], manifest["minimum_os"])
+            else:
+                manifest["minimum_os"] = _metadata.minimum_os_from_archive(package, manifest["minimum_os"])
         validate_manifest(manifest, package, expected_os=row["os"], seven_zip=seven_zip)
         metadata = _metadata.metadata_fields(row, producer, manifest.get("base"), manifest["minimum_os"], source)
         if row["os"] == "windows":

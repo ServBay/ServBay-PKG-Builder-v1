@@ -1,0 +1,163 @@
+name: Build Linux v2 Packages (Dual-Arch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Package name (e.g. nginx, caddy, node, go, php)"
+        required: true
+      version:
+        description: "Exact package version"
+        required: true
+      build_revision:
+        description: "Build revision integer (default 0)"
+        required: false
+        default: "0"
+      source_url_x86_64:
+        description: "Optional override upstream URL for x86_64 prebuilt package"
+        required: false
+        default: ""
+      source_sha256_x86_64:
+        description: "Optional pinned SHA256 for x86_64 prebuilt package"
+        required: false
+        default: ""
+      source_url_arm64:
+        description: "Optional override upstream URL for arm64 prebuilt package"
+        required: false
+        default: ""
+      source_sha256_arm64:
+        description: "Optional pinned SHA256 for arm64 prebuilt package"
+        required: false
+        default: ""
+      base_download_url:
+        description: "Public HTTPS base URL for Linux Runtime/Devlib v2"
+        required: true
+      base_version:
+        description: "Pinned Linux Runtime/Devlib v2 version"
+        required: true
+      base_sha256_runtime_x86_64:
+        description: "Pinned x86_64 Runtime tar.gz SHA256"
+        required: true
+      base_sha256_devlib_x86_64:
+        description: "Pinned x86_64 Devlib tar.gz SHA256"
+        required: true
+      base_sha256_runtime_arm64:
+        description: "Pinned arm64 Runtime tar.gz SHA256"
+        required: true
+      base_sha256_devlib_arm64:
+        description: "Pinned arm64 Devlib tar.gz SHA256"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-v2:
+    name: Build Linux v2 ${{ inputs.package }} ${{ inputs.version }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            docker_platform: linux/amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            docker_platform: linux/arm64
+
+    steps:
+      - name: Checkout Builder
+        uses: actions/checkout@v4
+
+      - name: Bootstrap pinned Linux Runtime/Devlib v2 base
+        env:
+          BASE_OS: linux
+          BASE_DOWNLOAD_URL: ${{ inputs.base_download_url }}
+          BASE_VERSION: ${{ inputs.base_version }}
+          BASE_SHA256_RUNTIME: ${{ matrix.arch == 'arm64' && inputs.base_sha256_runtime_arm64 || inputs.base_sha256_runtime_x86_64 }}
+          BASE_SHA256_DEVLIB: ${{ matrix.arch == 'arm64' && inputs.base_sha256_devlib_arm64 || inputs.base_sha256_devlib_x86_64 }}
+          SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
+        run: |
+          python3 runtime-v2/ci/bootstrap_base.py --os linux "${{ matrix.arch }}"
+
+      - name: Validate Linux v2 package layout & build identity
+        env:
+          PKG_NAME: ${{ inputs.package }}
+          PKG_VERSION: ${{ inputs.version }}
+          PKG_ARCH: ${{ matrix.arch }}
+          PKG_REV: ${{ inputs.build_revision }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util, json, os
+          from pathlib import Path
+          def load(p):
+              spec = importlib.util.spec_from_file_location("m", p)
+              m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+          layout = load(Path("runtime/ci/package_layout.py")).package_layout(
+              os.environ["PKG_NAME"], os.environ["PKG_VERSION"], os="linux", arch=os.environ["PKG_ARCH"]
+          )
+          state = load(Path("runtime/ci/build_state.py"))
+          rec = {"runtime_version": "v2", "os": "linux", "kind": "package",
+                 "name": layout["name"], "version": os.environ["PKG_VERSION"],
+                 "arch": os.environ["PKG_ARCH"], "build_revision": int(os.environ["PKG_REV"])}
+          print("Artifact name:", state.artifact_name(rec))
+          print("Layout:", json.dumps(layout))
+          PY
+
+      - name: Stage prebuilt Linux package & pack schema-2 artifact
+        env:
+          PKG_NAME: ${{ inputs.package }}
+          PKG_VERSION: ${{ inputs.version }}
+          PKG_ARCH: ${{ matrix.arch }}
+          PKG_REV: ${{ inputs.build_revision }}
+          SOURCE_URL: ${{ matrix.arch == 'arm64' && inputs.source_url_arm64 || inputs.source_url_x86_64 }}
+          SOURCE_SHA256: ${{ matrix.arch == 'arm64' && inputs.source_sha256_arm64 || inputs.source_sha256_x86_64 }}
+          SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
+          PRODUCER_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged out
+          extra_args=()
+          [[ -n "${SOURCE_URL}" ]] && extra_args+=(--source-url "${SOURCE_URL}")
+          [[ -n "${SOURCE_SHA256}" ]] && extra_args+=(--expected-sha256 "${SOURCE_SHA256}")
+          python3 runtime-v2/linux/prebuilt_recipes.py \
+            --name "${PKG_NAME}" \
+            --version "${PKG_VERSION}" \
+            --arch "${PKG_ARCH}" \
+            --staged-root staged \
+            "${extra_args[@]}" > stage-result.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          stage = json.loads(Path("stage-result.json").read_text())
+          Path("source.json").write_text(json.dumps({
+              "url": stage["source_url"],
+              "sha256": stage["source_sha256"],
+              "bytes": stage["source_bytes"],
+          }))
+          Path("producer.json").write_text(json.dumps({
+              "commit": os.environ["PRODUCER_COMMIT"],
+              "run_id": os.environ["RUN_ID"],
+              "run_attempt": int(os.environ["RUN_ATTEMPT"]),
+          }))
+          PY
+          python3 runtime-v2/linux/build_linux_pkg.py \
+            --staged-root staged \
+            --name "${PKG_NAME}" \
+            --version "${PKG_VERSION}" \
+            --arch "${PKG_ARCH}" \
+            --build-revision "${PKG_REV}" \
+            --producer-json producer.json \
+            --base-json "${SERVBAY_BASE_FULL_PATH}/base-metadata.json" \
+            --source-json source.json \
+            --output-dir out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg2-linux-${{ matrix.arch }}-package-${{ inputs.package }}-${{ inputs.version }}
+          if-no-files-found: error
+          path: out/**
+          retention-days: 14

@@ -8,6 +8,7 @@ import ipaddress
 import json
 from pathlib import Path, PurePosixPath
 import re
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -119,6 +120,115 @@ def minimum_os_from_archive(package_path, baseline="12.0"):
     return max(versions, key=lambda value: tuple(int(part) for part in value.split(".")))
 
 
+def _parse_elf_glibc_and_arch(data):
+    """Parse ELF64 little-endian header, e_machine, and GLIBC_* version requirements in pure Python."""
+    if len(data) < 64 or data[:4] != b"\x7fELF":
+        return None
+    ei_class, ei_data = data[4], data[5]
+    if ei_class != 2 or ei_data != 1:
+        raise ValueError("Only 64-bit little-endian ELF binaries are supported for Linux v2")
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    e_shoff = struct.unpack_from("<Q", data, 40)[0]
+    e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", data, 58)
+    glibc_versions = []
+    runpaths = []
+    if e_shoff and e_shnum and e_shentsize >= 64 and e_shoff + e_shnum * e_shentsize <= len(data):
+        sections = []
+        for idx in range(e_shnum):
+            off = e_shoff + idx * e_shentsize
+            sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, sh_link, sh_info = struct.unpack_from(
+                "<IIQQQQII", data, off
+            )
+            sections.append((sh_type, sh_offset, sh_size, sh_link, sh_info))
+
+        def read_cstr(blob, pos):
+            if pos >= len(blob):
+                return ""
+            end = blob.find(b"\x00", pos)
+            raw = blob[pos:] if end == -1 else blob[pos:end]
+            return raw.decode("utf-8", errors="replace")
+
+        for sh_type, sh_offset, sh_size, sh_link, sh_info in sections:
+            if sh_offset + sh_size > len(data):
+                continue
+            # SHT_GNU_verneed = 0x6ffffffe
+            if sh_type == 0x6FFFFFFE and sh_link < len(sections):
+                str_off, str_size = sections[sh_link][1], sections[sh_link][2]
+                strtab = data[str_off:str_off + str_size]
+                pos = sh_offset
+                end = sh_offset + sh_size
+                for _ in range(sh_info or 1024):
+                    if pos + 16 > end:
+                        break
+                    vn_version, vn_cnt, vn_file, vn_aux, vn_next = struct.unpack_from("<HHIII", data, pos)
+                    aux_pos = pos + vn_aux
+                    for _ in range(vn_cnt):
+                        if aux_pos + 16 > end:
+                            break
+                        vna_hash, vna_flags, vna_other, vna_name, vna_next = struct.unpack_from("<IHHII", data, aux_pos)
+                        tag = read_cstr(strtab, vna_name)
+                        if tag.startswith("GLIBC_"):
+                            ver = tag[len("GLIBC_"):]
+                            if re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", ver):
+                                glibc_versions.append(ver)
+                        if not vna_next:
+                            break
+                        aux_pos += vna_next
+                    if not vn_next:
+                        break
+                    pos += vn_next
+            # SHT_DYNAMIC = 6
+            elif sh_type == 6 and sh_link < len(sections):
+                str_off, str_size = sections[sh_link][1], sections[sh_link][2]
+                strtab = data[str_off:str_off + str_size]
+                for dpos in range(sh_offset, sh_offset + sh_size - 15, 16):
+                    d_tag, d_val = struct.unpack_from("<qQ", data, dpos)
+                    if d_tag == 0:
+                        break
+                    if d_tag in (15, 29):  # DT_RPATH (15) or DT_RUNPATH (29)
+                        runpaths.append(read_cstr(strtab, d_val))
+    return {"e_type": e_type, "e_machine": e_machine, "glibc_versions": glibc_versions, "runpaths": runpaths}
+
+
+def minimum_os_from_elf_archive(package_path, expected_arch, baseline="2.28", max_glibc="2.28"):
+    """Verify ELF64 arch, $ORIGIN-only RUNPATH, and glibc ceiling without unpacking arbitrary paths."""
+    expected_machine = {"x86_64": 0x3E, "arm64": 0xB7}.get(expected_arch)
+    if expected_machine is None:
+        raise ValueError(f"Unsupported Linux ELF architecture: {expected_arch!r}")
+
+    def ver_tuple(value):
+        parts = tuple(int(part) for part in value.split("."))
+        return parts + (0,) * (3 - len(parts))
+
+    versions = [baseline]
+    ceiling = ver_tuple(max_glibc)
+    with tarfile.open(package_path, "r:gz") as archive:
+        for member in archive:
+            if not member.isfile():
+                continue
+            if any(part == "testdata" for part in PurePosixPath(member.name).parts):
+                continue
+            with archive.extractfile(member) as handle:
+                magic = handle.read(4)
+                if magic != b"\x7fELF":
+                    continue
+                payload = magic + handle.read()
+            info = _parse_elf_glibc_and_arch(payload)
+            if info is None:
+                continue
+            if info["e_machine"] != expected_machine:
+                raise ValueError(f"ELF architecture mismatch in {member.name}: e_machine={info['e_machine']:#x}")
+            for rp in info["runpaths"]:
+                for entry in rp.split(":"):
+                    if entry and not entry.startswith("$ORIGIN"):
+                        raise ValueError(f"Non-$ORIGIN ELF RUNPATH/RPATH in {member.name}: {entry}")
+            for ver in info["glibc_versions"]:
+                if ver_tuple(ver) > ceiling:
+                    raise ValueError(f"ELF binary {member.name} requires GLIBC_{ver} > {max_glibc}")
+                versions.append(ver)
+    return max(versions, key=ver_tuple)
+
+
 def metadata_fields(identity, producer, base, minimum_os, source):
     """Share pinned source/base/provenance validation across ordinary and module producers."""
     row = _state.clean_record(identity)
@@ -163,7 +273,7 @@ def metadata_fields(identity, producer, base, minimum_os, source):
         origin["url"] = source["url"]
     meta = {key: row[key] for key in ("runtime_version", "os", "kind", "name", "version", "arch", "build_revision")}
     meta.update(schema_version=2, producer=producer, minimum_os=minimum_os, source=origin)
-    if row["os"] == "macos" and base is not None:
+    if row["os"] in ("macos", "linux") and base is not None:
         meta["base"] = dict(base)
     if "host" in row:
         meta["host"] = row["host"]

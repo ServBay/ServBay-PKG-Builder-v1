@@ -1,0 +1,139 @@
+name: build-windows-arm64-v2-package
+
+on:
+  workflow_dispatch:
+    inputs:
+      pkg:
+        description: Supported Windows ARM64 v2 package name (e.g. nginx, mariadb, mysql, dotnetsdk, redis)
+        required: true
+        type: string
+        default: dotnetsdk
+      version:
+        description: Exact package version
+        required: true
+        type: string
+        default: "8.0.418"
+      source_url:
+        description: Public HTTPS source archive URL (.7z or .zip)
+        required: true
+        type: string
+      source_sha256:
+        description: Reviewed source archive SHA256
+        required: true
+        type: string
+      minimum_os:
+        description: Explicit Windows ARM64 minimum OS
+        required: false
+        type: string
+        default: "11.0"
+      build_revision:
+        description: Build revision integer (default 0)
+        required: false
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  repack-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install archive tools
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full jq
+
+      - name: Download and verify pinned Windows ARM64 input
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p input
+          source_filename="$(basename "${SOURCE_URL}")"
+          [[ "${source_filename}" != "-" && "${source_filename}" != */* ]] || { echo "::error::Invalid source basename"; exit 1; }
+          curl --fail --location --retry 3 --output "input/${source_filename}" "${SOURCE_URL}"
+          actual="$(sha256sum "input/${source_filename}" | awk '{print $1}')"
+          [[ "${actual}" == "${SOURCE_SHA256}" ]] || { echo "::error::Source SHA256 mismatch (got ${actual})"; exit 1; }
+
+      - name: Verify PE ARM64 architecture gatekeeper
+        env:
+          PKG: ${{ inputs.pkg }}
+          SOURCE_URL: ${{ inputs.source_url }}
+        run: |
+          set -euo pipefail
+          source_filename="$(basename "${SOURCE_URL}")"
+          mkdir -p verify-extract
+          7z x -y -overify-extract "input/${source_filename}" >/dev/null
+          extra_args=()
+          if [[ "${PKG}" == "redis" || "${PKG}" == "pinggy" ]]; then
+            extra_args+=(--allow-prism-x64)
+          fi
+          python3 runtime-windows/arm64/verify_pe_arm64.py --root verify-extract --arch arm64 "${extra_args[@]}"
+          rm -rf verify-extract
+
+      - name: Repack Windows ARM64 v2 payload
+        env:
+          PKG: ${{ inputs.pkg }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_URL: ${{ inputs.source_url }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          MINIMUM_OS: ${{ inputs.minimum_os }}
+          BUILD_REVISION: ${{ inputs.build_revision }}
+          PRODUCER_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          source_filename="$(basename "${SOURCE_URL}")"
+          source_path="input/${source_filename}"
+          # repack_v2.py expects a .7z input; if upstream provides .zip (e.g. .NET SDK), normalize losslessly.
+          if [[ "${source_filename}" != *.7z ]]; then
+            mkdir -p zip-stage
+            7z x -y -ozip-stage "${source_path}" >/dev/null
+            normalized="input/${PKG}-${VERSION}-windows-arm64.7z"
+            (cd zip-stage && 7z a -t7z -mx=5 -y "${PWD}/../${normalized}" . >/dev/null)
+            rm -rf zip-stage
+            source_path="${normalized}"
+            SOURCE_SHA256="$(sha256sum "${source_path}" | awk '{print $1}')"
+          fi
+          source_bytes="$(wc -c < "${source_path}")"
+          jq -n \
+            --arg path "${source_path}" \
+            --arg version "${VERSION}" \
+            --arg sha256 "${SOURCE_SHA256}" \
+            --arg url "${SOURCE_URL}" \
+            --argjson bytes "${source_bytes}" \
+            '{path:$path,version:$version,sha256:$sha256,bytes:$bytes,url:$url}' > source.json
+          jq -n \
+            --arg name "${PKG}" \
+            --arg version "${VERSION}" \
+            --argjson rev "${BUILD_REVISION}" \
+            '{runtime_version:"v2",os:"windows",kind:"package",name:$name,version:$version,arch:"arm64",build_revision:$rev}' > identity.json
+          jq -n \
+            --arg commit "${PRODUCER_COMMIT}" \
+            --arg run_id "${RUN_ID}" \
+            --argjson run_attempt "${RUN_ATTEMPT}" \
+            '{commit:$commit,run_id:$run_id,run_attempt:$run_attempt}' > producer.json
+          python3 runtime-windows/repack_v2.py \
+            --source source.json \
+            --identity identity.json \
+            --producer producer.json \
+            --minimum-os "${MINIMUM_OS}" \
+            --output-dir v2-output \
+            --seven-zip /usr/bin/7z
+          test -s v2-output/meta.json
+          test -s v2-output/repack-manifest.json
+          test -n "$(find v2-output -maxdepth 1 -type f -name '*.7z' -print -quit)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg2-windows-arm64-package-${{ inputs.pkg }}-${{ inputs.version }}
+          if-no-files-found: error
+          path: v2-output/**
+          retention-days: 14

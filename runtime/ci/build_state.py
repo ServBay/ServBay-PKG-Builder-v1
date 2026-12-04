@@ -32,9 +32,12 @@ def clean_record(record):
         raise ValueError("Invalid runtime_version")
     arch = record.get("arch")
     if record.get("os") == "windows":
-        if record["runtime_version"] != "v2" or arch not in ("x64", "x86_64"):
-            raise ValueError("Windows build identities require runtime v2 and x86_64")
-        arch = "x86_64"
+        if record["runtime_version"] != "v2" or arch not in ("x64", "x86_64", "arm64"):
+            raise ValueError("Windows build identities require runtime v2 and x86_64/arm64")
+        arch = "x86_64" if arch == "x64" else arch
+    elif record.get("os") == "linux":
+        if record["runtime_version"] != "v2" or arch not in ("x86_64", "arm64"):
+            raise ValueError("Linux build identities require runtime v2 and x86_64/arm64")
     elif record.get("os") != "macos" or arch not in ("x86_64", "arm64"):
         raise ValueError("Invalid macOS build platform")
     if record.get("kind") not in KINDS:
@@ -535,7 +538,7 @@ def github_owner_snapshot(repository, producer, artifact_dir, allow_running=Fals
     directory = Path(artifact_dir)
     directory.mkdir(parents=True, exist_ok=True)
     for artifact in artifacts:
-        if not artifact.get("name", "").startswith("pkg2-macos-") or artifact.get("expired") is not False:
+        if not artifact.get("name", "").startswith(("pkg2-macos-", "pkg2-windows-", "pkg2-linux-")) or artifact.get("expired") is not False:
             continue
         if names is not None and artifact["name"] not in names:
             continue

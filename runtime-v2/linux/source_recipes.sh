@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# ServBay Linux v2 Source Package Build Recipes (Rocky Linux 8 / glibc 2.28 baseline)
+#
+# Builds compiled Linux services against the pinned ServBay Linux Runtime + Devlib v2
+# base installed under SERVBAY_ROOT (default /opt/servbay), installs into STAGED_ROOT,
+# strips debug symbols BEFORE rewriting DT_RUNPATH to pure $ORIGIN relative paths, and
+# leaves a clean staged tree ready for runtime-v2/linux/build_linux_pkg.py.
+set -euo pipefail
+
+PKG="${1:?usage: source_recipes.sh <package> <version> <src_dir> <staged_root>}"
+VERSION="${2:?usage: source_recipes.sh <package> <version> <src_dir> <staged_root>}"
+SRC_DIR="$(cd "${3:?}" && pwd)"
+STAGED_ROOT="$(mkdir -p "${4:?}" && cd "$4" && pwd)"
+
+SERVBAY_ROOT="${SERVBAY_ROOT:-/opt/servbay}"
+COMMON="${SERVBAY_ROOT}/package/common"
+OPENSSL_PREFIX="${COMMON}/openssl/3.5"
+JOBS="${JOBS:-$(nproc)}"
+
+export PATH="${COMMON}/bin:${OPENSSL_PREFIX}/bin:${PATH}"
+export PKG_CONFIG_PATH="${OPENSSL_PREFIX}/lib/pkgconfig:${COMMON}/lib/pkgconfig"
+export CPPFLAGS="-I${COMMON}/include -I${OPENSSL_PREFIX}/include"
+export CFLAGS="-O2 -fPIC ${CPPFLAGS}"
+export CXXFLAGS="-O2 -fPIC ${CPPFLAGS}"
+export LDFLAGS="-L${COMMON}/lib -L${OPENSSL_PREFIX}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,-rpath-link,${OPENSSL_PREFIX}/lib -Wl,--enable-new-dtags"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+# Resolve canonical package_root from package_layout.py (single source of truth)
+PACKAGE_ROOT="$(python3 - "${REPO_ROOT}" "${PKG}" "${VERSION}" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root, pkg, ver = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+spec = importlib.util.spec_from_file_location("pl", root / "runtime/ci/package_layout.py")
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+print(mod.package_layout(pkg, ver, os="linux", arch="x86_64")["package_root"])
+PY
+)"
+DEST="${STAGED_ROOT}/${PACKAGE_ROOT}"
+mkdir -p "${DEST}"
+
+echo "==> Building Linux v2 source package: ${PKG} ${VERSION} -> ${DEST} (jobs=${JOBS})"
+
+# Strip debug symbols BEFORE patchelf --set-rpath (critical aarch64 invariant)
+strip_and_rewrite_origin() {
+  local target_tree="$1"
+  python3 - "${STAGED_ROOT}" "${target_tree}" <<'PY'
+import os, posixpath, struct, subprocess, sys
+from pathlib import Path
+
+staged_pkg_root = Path(sys.argv[1]).resolve()
+scan_root = Path(sys.argv[2]).resolve()
+common_lib = staged_pkg_root / "common" / "lib"
+openssl_lib = staged_pkg_root / "common" / "openssl" / "3.5" / "lib"
+
+def is_dyn_elf(p):
+    try:
+        hdr = p.open("rb").read(20)
+        return len(hdr) >= 20 and hdr[:4] == b"\x7fELF" and hdr[4] == 2 and hdr[5] == 1 and struct.unpack_from("<H", hdr, 16)[0] in (2, 3)
+    except OSError:
+        return False
+
+def has_dynamic(p):
+    r = subprocess.run(["readelf", "-l", str(p)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    return r.returncode == 0 and "DYNAMIC" in r.stdout
+
+def rel_origin(from_dir, to_dir):
+    rel = posixpath.relpath(str(to_dir), str(from_dir))
+    return "$ORIGIN" if rel == "." else "$ORIGIN/" + rel
+
+count = 0
+for dirpath, _, names in os.walk(str(scan_root)):
+    for name in sorted(names):
+        p = Path(dirpath) / name
+        if p.is_symlink() or not p.is_file() or not is_dyn_elf(p):
+            continue
+        mode = p.stat().st_mode
+        if not (mode & 0o200):
+            os.chmod(str(p), mode | 0o200)
+        subprocess.run(["strip", "--strip-unneeded", str(p)], stderr=subprocess.DEVNULL)
+        if has_dynamic(p):
+            cands = []
+            if ".so" in p.name:
+                cands.append("$ORIGIN")
+            if p.parent.name in ("bin", "sbin") and (p.parent.parent / "lib").is_dir():
+                cands.append("$ORIGIN/../lib")
+            cands.append(rel_origin(p.parent, common_lib))
+            cands.append(rel_origin(p.parent, openssl_lib))
+            ordered = list(dict.fromkeys(cands))
+            subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], check=True)
+            count += 1
+        if not (mode & 0o200):
+            os.chmod(str(p), mode)
+print(f"Stripped & rewrote DT_RUNPATH on {count} ELF binaries under {scan_root}")
+PY
+}
+
+build_nginx() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --with-http_ssl_module \
+    --with-http_v2_module \
+    --with-http_v3_module \
+    --with-http_realip_module \
+    --with-http_gzip_static_module \
+    --with-http_stub_status_module \
+    --with-stream \
+    --with-stream_ssl_module \
+    --with-pcre \
+    --with-cc-opt="${CFLAGS}" \
+    --with-ld-opt="${LDFLAGS}"
+  make -j"${JOBS}"
+  make install
+}
+
+build_redis() {
+  cd "${SRC_DIR}"
+  make -j"${JOBS}" BUILD_TLS=yes USE_SYSTEMD=no \
+    OPENSSL_PREFIX="${OPENSSL_PREFIX}" \
+    CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
+  make PREFIX="${DEST}" install
+}
+
+build_memcached() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --enable-tls \
+    --with-libevent="${COMMON}" \
+    --with-libssl="${OPENSSL_PREFIX}"
+  make -j"${JOBS}"
+  make install
+}
+
+build_git() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --with-openssl="${OPENSSL_PREFIX}" \
+    --with-curl="${COMMON}" \
+    --with-expat="${COMMON}" \
+    --with-zlib="${COMMON}" \
+    --with-libpcre2="${COMMON}" \
+    --without-tcltk
+  make -j"${JOBS}" NO_GETTEXT=1
+  make NO_GETTEXT=1 install
+}
+
+build_python() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --enable-shared \
+    --enable-optimizations \
+    --with-openssl="${OPENSSL_PREFIX}" \
+    --with-system-ffi \
+    --with-system-expat \
+    --with-ensurepip=install
+  make -j"${JOBS}"
+  make install
+}
+
+build_ruby() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --enable-shared \
+    --disable-install-doc \
+    --with-openssl-dir="${OPENSSL_PREFIX}" \
+    --with-opt-dir="${COMMON}"
+  make -j"${JOBS}"
+  make install
+}
+
+build_apache() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --enable-so \
+    --enable-ssl \
+    --enable-http2 \
+    --enable-mods-shared=most \
+    --with-apr="${COMMON}" \
+    --with-apr-util="${COMMON}" \
+    --with-pcre="${COMMON}/bin/pcre2-config" \
+    --with-ssl="${OPENSSL_PREFIX}" \
+    --with-z="${COMMON}" \
+    --with-nghttp2="${COMMON}" \
+    --with-brotli="${COMMON}" \
+    --with-curl="${COMMON}" \
+    --with-jansson="${COMMON}" \
+    --with-libxml2="${COMMON}"
+  make -j"${JOBS}"
+  make install
+}
+
+build_postgresql() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --with-openssl \
+    --with-icu \
+    --with-libxml \
+    --with-libxslt \
+    --with-uuid=e2fs \
+    --with-lz4 \
+    --with-zstd \
+    --with-readline \
+    --with-includes="${COMMON}/include:${OPENSSL_PREFIX}/include" \
+    --with-libraries="${COMMON}/lib:${OPENSSL_PREFIX}/lib"
+  make -j"${JOBS}" world-bin
+  make install-world-bin
+}
+
+build_php() {
+  cd "${SRC_DIR}"
+  ./configure \
+    --prefix="${DEST}" \
+    --with-config-file-path="${SERVBAY_ROOT}/etc/php/${VERSION%.*}" \
+    --with-config-file-scan-dir="${SERVBAY_ROOT}/etc/php/${VERSION%.*}/conf.d" \
+    --enable-fpm \
+    --enable-bcmath \
+    --enable-calendar \
+    --enable-exif \
+    --enable-ftp \
+    --enable-gd \
+    --enable-intl \
+    --enable-mbstring \
+    --enable-mysqlnd \
+    --enable-opcache \
+    --enable-pcntl \
+    --enable-soap \
+    --enable-sockets \
+    --with-curl="${COMMON}" \
+    --with-openssl="${OPENSSL_PREFIX}" \
+    --with-zlib="${COMMON}" \
+    --with-bz2="${COMMON}" \
+    --with-zip \
+    --with-sodium="${COMMON}" \
+    --with-gmp="${COMMON}" \
+    --with-readline="${COMMON}" \
+    --with-mysqli=mysqlnd \
+    --with-pdo-mysql=mysqlnd \
+    --with-pdo-sqlite \
+    --with-sqlite3
+  make -j"${JOBS}"
+  make install
+}
+
+build_mariadb() {
+  cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="${DEST}" \
+    -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
+    -DWITH_SSL=system \
+    -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
+    -DWITH_ZLIB=system \
+    -DWITH_PCRE=system \
+    -DWITH_UNIT_TESTS=OFF \
+    -DINSTALL_MYSQLTESTDIR="" \
+    -DINSTALL_SQLBENCHDIR=""
+  cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
+  cmake --install "${SRC_DIR}/_build"
+}
+
+build_mysql() {
+  cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="${DEST}" \
+    -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
+    -DWITH_SSL="${OPENSSL_PREFIX}" \
+    -DWITH_ZLIB=system \
+    -DWITH_ZSTD=system \
+    -DWITH_LZ4=system \
+    -DWITH_ICU=system \
+    -DWITH_UNIT_TESTS=OFF \
+    -DINSTALL_MYSQLTESTDIR=""
+  cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
+  cmake --install "${SRC_DIR}/_build"
+}
+
+case "${PKG}" in
+  nginx) build_nginx ;;
+  redis) build_redis ;;
+  memcached) build_memcached ;;
+  git) build_git ;;
+  python) build_python ;;
+  ruby) build_ruby ;;
+  apache) build_apache ;;
+  postgresql) build_postgresql ;;
+  php) build_php ;;
+  mariadb) build_mariadb ;;
+  mysql) build_mysql ;;
+  *)
+    echo "Unsupported Linux v2 source package: ${PKG}" >&2
+    exit 1
+    ;;
+esac
+
+strip_and_rewrite_origin "${DEST}"
+echo "==> Staged Linux v2 source package ${PKG} ${VERSION} cleanly at ${DEST}"
