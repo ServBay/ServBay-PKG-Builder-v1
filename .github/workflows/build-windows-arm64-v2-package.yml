@@ -96,8 +96,18 @@ jobs:
           if [[ "${source_filename}" != *.7z ]]; then
             mkdir -p zip-stage
             7z x -y -ozip-stage "${source_path}" >/dev/null
+            pack_dir="zip-stage"
+            entries=("${pack_dir}"/*)
+            if [[ ${#entries[@]} -eq 1 && -d "${entries[0]}" ]]; then
+              top_name="$(basename "${entries[0]}")"
+              case "${top_name}" in
+                bin|lib|conf|etc|share|include|ssl|modules|cgi-bin) ;;
+                *) pack_dir="${entries[0]}" ;;
+              esac
+            fi
             normalized="input/${PKG}-${VERSION}-windows-arm64.7z"
-            (cd zip-stage && 7z a -t7z -mx=5 -y "${PWD}/../${normalized}" . >/dev/null)
+            abs_normalized="$(realpath -m "${normalized}")"
+            (cd "${pack_dir}" && 7z a -t7z -mx=5 -y "${abs_normalized}" . >/dev/null)
             rm -rf zip-stage
             source_path="${normalized}"
             SOURCE_SHA256="$(sha256sum "${source_path}" | awk '{print $1}')"
