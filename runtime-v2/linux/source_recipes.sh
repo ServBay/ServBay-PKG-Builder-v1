@@ -233,7 +233,10 @@ build_postgresql() {
 
 build_php() {
   cd "${SRC_DIR}"
-  LIBS="-ltinfo -llzma -lzstd ${LIBS:-}" ./configure \
+  LIBS="-ltinfo ${LIBS:-}" \
+  LIBZIP_CFLAGS="-I${COMMON}/include" \
+  LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
+  ./configure \
     --prefix="${DEST}" \
     --with-config-file-path="${SERVBAY_ROOT}/etc/php/${VERSION%.*}" \
     --with-config-file-scan-dir="${SERVBAY_ROOT}/etc/php/${VERSION%.*}/conf.d" \
