@@ -159,10 +159,10 @@ build_git() {
 
 build_python() {
   cd "${SRC_DIR}"
-  ./configure \
+  # Link -ltinfo so Modules/readline*.so resolves libreadline.so.8 termcap symbols (UP/BC/PC/tgetent)
+  LIBS="-ltinfo ${LIBS:-}" ./configure \
     --prefix="${DEST}" \
     --enable-shared \
-    --enable-optimizations \
     --with-openssl="${OPENSSL_PREFIX}" \
     --with-system-ffi \
     --with-system-expat \
