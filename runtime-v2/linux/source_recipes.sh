@@ -187,6 +187,7 @@ build_apache() {
   cd "${SRC_DIR}"
   ./configure \
     --prefix="${DEST}" \
+    --sbindir="${DEST}/sbin" \
     --enable-so \
     --enable-ssl \
     --enable-http2 \
@@ -207,20 +208,27 @@ build_apache() {
 
 build_postgresql() {
   cd "${SRC_DIR}"
-  ./configure \
-    --prefix="${DEST}" \
-    --with-openssl \
-    --with-icu \
-    --with-libxml \
-    --with-libxslt \
-    --with-uuid=e2fs \
-    --with-lz4 \
-    --with-zstd \
-    --with-readline \
-    --with-includes="${COMMON}/include:${COMMON}/include/libxml2:${OPENSSL_PREFIX}/include" \
-    --with-libraries="${COMMON}/lib:${OPENSSL_PREFIX}/lib"
-  make -j"${JOBS}" world-bin
-  make install-world-bin
+  # Avoid shadowing PostgreSQL ecpg's own sqltypes.h with COMMON/include/sqltypes.h (unixODBC);
+  # --with-includes appends external headers AFTER PostgreSQL's internal -I paths.
+  (
+    unset CPPFLAGS
+    export CFLAGS="-O2 -fPIC"
+    export CXXFLAGS="-O2 -fPIC"
+    ./configure \
+      --prefix="${DEST}" \
+      --with-openssl \
+      --with-icu \
+      --with-libxml \
+      --with-libxslt \
+      --with-uuid=e2fs \
+      --with-lz4 \
+      --with-zstd \
+      --with-readline \
+      --with-includes="${COMMON}/include:${COMMON}/include/libxml2:${OPENSSL_PREFIX}/include" \
+      --with-libraries="${COMMON}/lib:${OPENSSL_PREFIX}/lib"
+    make -j"${JOBS}" world-bin
+    make install-world-bin
+  )
 }
 
 build_php() {
