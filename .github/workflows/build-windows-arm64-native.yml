@@ -133,11 +133,9 @@ jobs:
             $sslArgs = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$env:OPENSSL_ARM64_ROOT`"" } else { "-DWITH_SSL=bundled" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR=
-            if errorlevel 1 exit /b 1
-            cmake --build "$bld" --parallel
-            if errorlevel 1 exit /b 1
-            cmake --install "$bld"
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
+            cmake --build "$bld" --parallel || exit /b 1
+            cmake --install "$bld" || exit /b 1
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 build failed" }
@@ -237,7 +235,7 @@ jobs:
             $cmd = @"
             call "$env:VCVARSALL" arm64
             cd /d "$src"
-            "$bash" -c "$cfg --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-stream --with-stream_ssl_module"
+            "$bash" -c "$cfg --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_realip_module --with-http_gzip_static_module --with-http_stub_status_module --with-stream --with-stream_ssl_module"
             if errorlevel 1 exit /b 1
             nmake
           "@
