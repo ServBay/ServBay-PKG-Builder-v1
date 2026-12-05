@@ -168,14 +168,15 @@ jobs:
             $sslArg = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=""$env:OPENSSL_ARM64_ROOT""" } else { "-DWITH_SSL=system" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArg -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR=
-            if errorlevel 1 exit /b 1
-            cmake --build "$bld" --parallel
-            if errorlevel 1 exit /b 1
-            cmake --install "$bld"
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArg -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= || exit /b 1
+            cmake --build "$bld" --parallel || exit /b 1
+            cmake --install "$bld" || exit /b 1
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 build failed" }
+            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
+              Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
+            }
           }
           elseif ($env:PKG_NAME -eq "postgresql") {
             # PG 16-19 via Meson + Ninja + MSVC ARM64 (2 verified patches: msvc_gendef.pl + s_lock.h)
@@ -195,14 +196,19 @@ jobs:
                   t = t.replace('#elif defined(_MSC_VER)', '#elif defined(_MSC_VER) && defined(_M_ARM64)\n#define SPIN_DELAY() __yield()\n#elif defined(_MSC_VER)')
                   slock.write_text(t, encoding='utf-8')
           "@
+            $sslMeson = if ($env:OPENSSL_ARM64_ROOT) {
+              "-Dextra_include_dirs=`"$env:OPENSSL_ARM64_ROOT\include`" -Dextra_lib_dirs=`"$env:OPENSSL_ARM64_ROOT\lib`" -Dc_link_args=crypt32.lib,ws2_32.lib"
+            } else { "" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl -Dzlib=disabled -Dlz4=disabled -Dzstd=disabled -Dicu=disabled
-            if errorlevel 1 exit /b 1
-            ninja -C "$bld" install
+            meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl $sslMeson -Dzlib=disabled -Dlz4=disabled -Dzstd=disabled -Dicu=disabled || exit /b 1
+            ninja -C "$bld" install || exit /b 1
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 build failed" }
+            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
+              Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
+            }
           }
           elseif ($env:PKG_NAME -eq "nginx") {
             # Verified 2 minimal patches for Nginx ARM64 + PCRE2 10.45 + zlib 1.3.1 + OpenSSL 3.5.0
@@ -292,13 +298,25 @@ jobs:
             run_attempt = [int]$env:RUN_ATTEMPT
           } | ConvertTo-Json | Set-Content -Encoding utf8 work\producer.json
           if (Test-Path work\out) { Remove-Item -Recurse -Force work\out }
-          python runtime-windows/repack_v2.py `
-            --source work\source.json `
-            --identity work\identity.json `
-            --producer work\producer.json `
-            --minimum-os 11.0 `
-            --output-dir work\out `
-            --seven-zip "C:\Program Files\7-Zip\7z.exe"
+          if ($env:PKG_NAME -eq "postgresql") {
+            python runtime-windows/arm64/pack_postgresql_arm64.py `
+              --install-dir work\install `
+              --source-archive work\source.archive `
+              --source-url "$env:SOURCE_URL" `
+              --identity work\identity.json `
+              --producer work\producer.json `
+              --minimum-os 11.0 `
+              --output-dir work\out `
+              --seven-zip "C:\Program Files\7-Zip\7z.exe"
+          } else {
+            python runtime-windows/repack_v2.py `
+              --source work\source.json `
+              --identity work\identity.json `
+              --producer work\producer.json `
+              --minimum-os 11.0 `
+              --output-dir work\out `
+              --seven-zip "C:\Program Files\7-Zip\7z.exe"
+          }
 
       - uses: actions/upload-artifact@v4
         with:

@@ -317,7 +317,7 @@ def prepare_php_payloads(split_source, core_identity, module_identities, core_ev
         if name in modules or module["host"] != expected_host:
             raise ValueError("Duplicate module or different actual core host ABI")
         requests = [row for row in selected if row.get("name") == name]
-        if len(requests) != 1 or requests[0].get("ref") not in (module["version"], "v" + module["version"]):
+        if len(requests) != 1 or requests[0].get("ref") not in (module["version"], "v" + module["version"], f"{name}-{module['version']}"):
             raise ValueError("Module version differs from the producer request")
         asset = _asset(index, "extension-runtime", name)
         filename = f"php_{name}-{requests[0]['ref']}-{core['version']}-{context['thread_safe']}-{toolchain}-{core['arch']}.zip"

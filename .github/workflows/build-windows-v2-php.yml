@@ -19,13 +19,38 @@ on:
         options:
           - x64
           - arm64
+      version:
+        description: Exact upstream PHP version (e.g. 8.6.0RC4, 8.4.28)
+        required: false
+        default: "8.6.0RC4"
+        type: string
+      source_run_id:
+        description: Exact PHP-Windows-Portable workflow run ID
+        required: false
+        default: "40272362001"
+        type: string
+      producer_ref:
+        description: Exact PHP-Windows-Portable producer commit SHA
+        required: false
+        default: "5f5af83f797ae89a7187ddca87492cf8064d68d7"
+        type: string
+      collector_ref:
+        description: Exact PHP-Windows-Portable split-collector commit SHA
+        required: false
+        default: "b614c80d50c417f22a92a78be2540c750c7559f8"
+        type: string
+      toolset:
+        description: MSVC toolset tag (vs17 for PHP 8.4/8.5, vs18 for PHP 8.6)
+        required: false
+        default: "vs18"
+        type: string
 
 permissions:
   contents: read
   actions: read
 
 jobs:
-  php-rc4:
+  php-v2:
     runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2025-vs2026' }}
     timeout-minutes: 60
     steps:
@@ -34,27 +59,33 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ServBay/PHP-Windows-Portable
-          ref: b614c80d50c417f22a92a78be2540c750c7559f8
+          ref: ${{ inputs.collector_ref || 'b614c80d50c417f22a92a78be2540c750c7559f8' }}
           path: php-portable
           persist-credentials: false
       - name: Checkout exact original producer configuration
         uses: actions/checkout@v4
         with:
           repository: ServBay/PHP-Windows-Portable
-          ref: 5f5af83f797ae89a7187ddca87492cf8064d68d7
+          ref: ${{ inputs.producer_ref || '5f5af83f797ae89a7187ddca87492cf8064d68d7' }}
           path: php-producer
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           architecture: ${{ inputs.arch || 'x64' }}
-      - name: Collect original run 40272362001 attempt 1 and validate both payload generations
+      - name: Collect upstream PHP run and validate both payload generations
         id: php
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_DISPATCH_PAT || github.token }}
           CORE_REVISION: ${{ inputs.core_revision }}
           MODULE_REVISION: ${{ inputs.module_revision }}
+          TARGET_ARCH: ${{ inputs.arch || 'x64' }}
+          PHP_VERSION: ${{ inputs.version || '8.6.0RC4' }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id || '40272362001' }}
+          PRODUCER_REF: ${{ inputs.producer_ref || '5f5af83f797ae89a7187ddca87492cf8064d68d7' }}
+          COLLECTOR_REF: ${{ inputs.collector_ref || 'b614c80d50c417f22a92a78be2540c750c7559f8' }}
+          TOOLSET: ${{ inputs.toolset || 'vs18' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $sevenZip = (Get-Command 7z.exe -ErrorAction Stop).Source
@@ -69,6 +100,12 @@ jobs:
             --handoff-producer handoff-producer.json `
             --core-revision "$env:CORE_REVISION" `
             --module-revision "$env:MODULE_REVISION" `
+            --arch "$env:TARGET_ARCH" `
+            --version "$env:PHP_VERSION" `
+            --source-run-id "$env:SOURCE_RUN_ID" `
+            --producer-commit "$env:PRODUCER_REF" `
+            --collector-commit "$env:COLLECTOR_REF" `
+            --toolset "$env:TOOLSET" `
             --seven-zip "$sevenZip" `
             --output-dir php-v2-output
           if ($LASTEXITCODE -ne 0) { throw 'PHP native pipeline failed' }
@@ -81,6 +118,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_01
+        if: steps.php.outputs.module_01 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_01 }}
@@ -88,6 +126,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_02
+        if: steps.php.outputs.module_02 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_02 }}
@@ -95,6 +134,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_03
+        if: steps.php.outputs.module_03 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_03 }}
@@ -102,6 +142,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_04
+        if: steps.php.outputs.module_04 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_04 }}
@@ -109,6 +150,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_05
+        if: steps.php.outputs.module_05 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_05 }}
@@ -116,6 +158,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_06
+        if: steps.php.outputs.module_06 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_06 }}
@@ -123,6 +166,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_07
+        if: steps.php.outputs.module_07 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_07 }}
@@ -130,6 +174,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_08
+        if: steps.php.outputs.module_08 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_08 }}
@@ -137,6 +182,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_09
+        if: steps.php.outputs.module_09 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_09 }}
@@ -144,6 +190,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_10
+        if: steps.php.outputs.module_10 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_10 }}
@@ -151,6 +198,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_11
+        if: steps.php.outputs.module_11 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_11 }}
@@ -158,6 +206,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_12
+        if: steps.php.outputs.module_12 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_12 }}
@@ -165,6 +214,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_13
+        if: steps.php.outputs.module_13 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_13 }}
@@ -172,6 +222,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_14
+        if: steps.php.outputs.module_14 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_14 }}
@@ -179,6 +230,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_15
+        if: steps.php.outputs.module_15 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_15 }}
@@ -186,6 +238,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export verified module_16
+        if: steps.php.outputs.module_16 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.php.outputs.module_16 }}
