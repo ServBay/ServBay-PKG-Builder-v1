@@ -165,8 +165,9 @@ def repack_pgvector(build_dir, identity, core, output_dir, *, seven_zip=None):
     if not required <= set(actual_files):
         raise ValueError("pgvector install lacks required files")
     for path in actual_files:
-        if not (path == "lib/vector.dll" or path == "share/extension/vector.control"
-                or re.fullmatch(r"share/extension/vector--[0-9A-Za-z._-]+\.sql", path)
+        if not (path in ("lib/vector.dll", "lib/postgresql/vector.dll")
+                or path in ("share/extension/vector.control", "share/postgresql/extension/vector.control")
+                or re.fullmatch(r"share/(?:postgresql/)?extension/vector--[0-9A-Za-z._-]+\.sql", path)
                 or re.fullmatch(r"include/server/extension/vector/(?:vector|halfvec|sparsevec)\.h", path)):
             raise ValueError("Unexpected pgvector install path: " + path)
 
