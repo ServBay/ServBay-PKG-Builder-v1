@@ -209,9 +209,10 @@ jobs:
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
               dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build \
-                autoconf automake libtool pkgconfig bison flex perl python3.11 patchelf binutils diffutils which >/dev/null
+                autoconf automake libtool pkgconfig bison flex perl python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
               source /opt/rh/gcc-toolset-12/enable
               ln -sf /usr/bin/python3.11 /usr/local/bin/python3
+              python3.11 -m pip install -q --no-cache-dir patchelf && hash -r && patchelf --version
               bash /work/runtime-v2/linux/source_recipes.sh "${0}" "${1}" /work/src-tree /work/staged
             ' "${PKG_NAME}" "${PKG_VERSION}"
 
