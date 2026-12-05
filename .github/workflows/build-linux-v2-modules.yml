@@ -144,6 +144,7 @@ jobs:
             -e MOD_VERSION="${MOD_VERSION}" \
             -e CONFIGURE_ARGS="${CONFIGURE_ARGS}" \
             -v "${SERVBAY_BASE_FULL_PATH}:/opt/servbay:ro" \
+            -v "${PWD}/host-root/${HOST_TYPE}/${HOST_SERIES}:/opt/servbay/packages/${HOST_TYPE}/${HOST_SERIES}:ro" \
             -v "${PWD}:/work" \
             -w /work \
             rockylinux:8 \
@@ -151,7 +152,8 @@ jobs:
               set -euo pipefail
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
-              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make autoconf automake libtool pkgconfig patchelf binutils python3.11 >/dev/null
+              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils python3.11 python3.11-pip >/dev/null
+              python3.11 -m pip install -q --no-cache-dir patchelf && hash -r
               source /opt/rh/gcc-toolset-12/enable
               COMMON=/opt/servbay/packages/common
               OPENSSL_PREFIX="${COMMON}/openssl/3.5"
@@ -162,7 +164,12 @@ jobs:
               export LDFLAGS="-L${COMMON}/lib -L${OPENSSL_PREFIX}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,-rpath-link,${OPENSSL_PREFIX}/lib -Wl,--enable-new-dtags"
               cd /work/mod-src
               if [[ "${HOST_TYPE}" == "php" ]]; then
-                HOST_PREFIX="/work/host-root/php/${HOST_SERIES}"
+                HOST_PREFIX="/opt/servbay/packages/php/${HOST_SERIES}"
+                if [[ "${MOD_NAME}" == "phalcon" && ! -f config.m4 && -f ext/config.m4 ]]; then
+                  cd ext
+                elif [[ "${MOD_NAME}" == "scws" && ! -f config.m4 && -f phpext/config.m4 ]]; then
+                  cd phpext
+                fi
                 "${HOST_PREFIX}/bin/phpize"
                 ./configure --with-php-config="${HOST_PREFIX}/bin/php-config" ${CONFIGURE_ARGS}
                 make -j"$(nproc)"
@@ -174,10 +181,21 @@ jobs:
                   patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../../../../../common/lib:\$ORIGIN/../../../../../common/openssl/3.5/lib" "$f"
                 done
               else
-                HOST_PREFIX="/work/host-root/postgresql/${HOST_SERIES}"
+                HOST_PREFIX="/opt/servbay/packages/postgresql/${HOST_SERIES}"
                 export PATH="${HOST_PREFIX}/bin:${PATH}"
-                make -j"$(nproc)" PG_CONFIG="${HOST_PREFIX}/bin/pg_config"
-                make install PG_CONFIG="${HOST_PREFIX}/bin/pg_config" DESTDIR=/work/pg-dest
+                export SCWS_HOME="${COMMON}"
+                if [[ "${MOD_NAME}" == "postgis" ]]; then
+                  ./configure --prefix="${HOST_PREFIX}" --with-pgconfig="${HOST_PREFIX}/bin/pg_config" ${CONFIGURE_ARGS}
+                  make -j"$(nproc)"
+                  make install DESTDIR=/work/pg-dest
+                elif [[ "${MOD_NAME}" == "pgrouting" ]]; then
+                  cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPOSTGRESQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config" -DCMAKE_PREFIX_PATH="${COMMON}" ${CONFIGURE_ARGS}
+                  cmake --build _build -j"$(nproc)"
+                  DESTDIR=/work/pg-dest cmake --install _build
+                else
+                  make -j"$(nproc)" PG_CONFIG="${HOST_PREFIX}/bin/pg_config" ${CONFIGURE_ARGS}
+                  make install PG_CONFIG="${HOST_PREFIX}/bin/pg_config" DESTDIR=/work/pg-dest
+                fi
                 mkdir -p /work/mod-stage
                 cp -a "/work/pg-dest${HOST_PREFIX}/." /work/mod-stage/
                 find /work/mod-stage -type f -name "*.so*" | while read -r f; do
@@ -201,6 +219,7 @@ jobs:
           MOD_ARCH: ${{ matrix.arch }}
           BUILD_REV: ${{ inputs.build_revision }}
           SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
+          LD_LIBRARY_PATH: ${{ runner.temp }}/servbay-base/packages/common/openssl/3.5/lib:${{ runner.temp }}/servbay-base/packages/common/lib
           PRODUCER_COMMIT: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}

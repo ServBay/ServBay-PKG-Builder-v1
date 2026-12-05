@@ -103,7 +103,7 @@ jobs:
       - name: Write exact module binding, run native smoke test, and finalize schema-2 package
         shell: pwsh
         run: |
-          python - <<'PY'
+          $pyScript = @'
           import json, os, shutil, socket, subprocess, tempfile
           from pathlib import Path
 
@@ -218,7 +218,9 @@ jobs:
               "--output-dir", "pgvector-final",
               "--seven-zip", seven,
           ], check=True)
-          PY
+'@
+          $pyScript | python -
+          if ($LASTEXITCODE -ne 0) { throw 'pgvector native smoke test or finalize failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: pkg2-windows-${{ env.CANONICAL_ARCH }}-postgresql-extension-vector-${{ env.PGVECTOR_VERSION }}-pgsql${{ env.POSTGRESQL_MAJOR }}
