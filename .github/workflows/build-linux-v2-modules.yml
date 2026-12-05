@@ -219,13 +219,25 @@ jobs:
                     [[ -f /work/runtime-v2/patch/swoole/swoole-4.3.6.patch ]] && patch -p0 < /work/runtime-v2/patch/swoole/swoole-4.3.6.patch
                   fi
                   sed -i "s/sw_usleep(/usleep(/g" src/core/misc.cc 2>/dev/null || true
-                elif [[ "${MOD_NAME}" == "memcache" && "${HOST_SERIES}" == "8.5" && -f /work/runtime-v2/patch/php8.5/memcache.diff ]]; then
-                  patch -p0 < /work/runtime-v2/patch/php8.5/memcache.diff
+                elif [[ "${MOD_NAME}" == "imagick" ]]; then
+                  if [[ -z "${CONFIGURE_ARGS}" ]]; then
+                    CONFIGURE_ARGS="--with-imagick=${COMMON}"
+                  fi
+                elif [[ "${MOD_NAME}" == "memcache" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.5" && -f /work/runtime-v2/patch/php8.5/memcache.diff ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.5/memcache.diff
+                  fi
+                  if [[ -z "${CONFIGURE_ARGS}" ]]; then
+                    CONFIGURE_ARGS="--with-zlib-dir=${COMMON}"
+                  fi
                 elif [[ "${MOD_NAME}" == "memcached" ]]; then
                   if [[ -f "${COMMON}/lib/libmemcached.so" ]]; then
                     mkdir -p /tmp/mc-lib
                     cp -a "${COMMON}/lib/libmemcached"*.so* /tmp/mc-lib/
                     export LDFLAGS="-L/tmp/mc-lib ${LDFLAGS}"
+                    if [[ -z "${CONFIGURE_ARGS}" ]]; then
+                      CONFIGURE_ARGS="--enable-memcached --with-libmemcached-dir=${COMMON} --with-zlib-dir=${COMMON} --disable-memcached-sasl"
+                    fi
                   else
                     # Devlib libmemcached.a on x86_64 is non-PIC; build clean PIC static libmemcached-awesome 1.1.4
                     mkdir -p /tmp/mc-src /tmp/mc-pic

@@ -1,0 +1,58 @@
+name: Check & Build Updates (Linux v2 Dual-Arch + Windows ARM64 v2)
+
+on:
+  schedule:
+    # Daily at 18:30 UTC (02:30 Beijing), 30 minutes after check-updates.yml (18:00 UTC)
+    # refreshes runtime-v2/config/packages.conf & modules.json.
+    - cron: '30 18 * * *'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Platforms to check'
+        type: choice
+        options: [all, linux, windows-arm64]
+        default: all
+      dry_run:
+        description: 'List missing/updated packages without dispatching builds'
+        type: boolean
+        default: true
+      max_dispatches:
+        description: 'Maximum workflows to dispatch in one pass'
+        type: string
+        default: '20'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: check-updates-v2-linux-win-arm64
+  cancel-in-progress: false
+
+jobs:
+  check-and-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Builder
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Check dl-v2.servbay.com delta and dispatch missing builds
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_DISPATCH_PAT || github.token }}
+          BASE_V2_DOWNLOAD_URL: ${{ vars.BASE_V2_DOWNLOAD_URL || 'https://dl-v2.servbay.com' }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SCOPE: ${{ inputs.scope || 'all' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MAX: ${{ inputs.max_dispatches || '20' }}
+        run: |
+          set -euo pipefail
+          dry_flag=()
+          if [[ "${EVENT_NAME}" != "schedule" && "${INPUT_DRY_RUN}" != "false" ]]; then
+            dry_flag=(--dry-run)
+          fi
+          python3 runtime-v2/ci/check_linux_win_arm64_updates.py             --scope "${INPUT_SCOPE}"             --max-dispatches "${INPUT_MAX}"             "${dry_flag[@]}"
