@@ -297,7 +297,7 @@ build_php() {
   )
   case "${series}" in
     7.0|7.1|7.2|7.3)
-      sed -i 's/-lwebp/-lwebp -lsharpyuv/g' configure
+      sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm/g' configure
       cfg_args+=(
         "--with-gd"
         "--with-jpeg-dir=${COMMON}"
@@ -331,17 +331,20 @@ build_php() {
   fi
   local php_cxxflags="${CXXFLAGS}"
   case "${series}" in
-    7.*) php_cxxflags="${CXXFLAGS} -std=c++17" ;;
+    7.*|8.0) php_cxxflags="${CXXFLAGS} -std=c++17" ;;
   esac
   env "${extra_env[@]}" \
     CXXFLAGS="${php_cxxflags}" \
-    LIBS="-ltinfo -lsharpyuv ${LIBS:-}" \
+    LIBS="-ltinfo -lsharpyuv -lm ${LIBS:-}" \
+    WEBP_CFLAGS="-I${COMMON}/include" \
+    WEBP_LIBS="-L${COMMON}/lib -lwebp -lsharpyuv -lm" \
     LIBZIP_CFLAGS="-I${COMMON}/include" \
     LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
-    ./configure "${cfg_args[@]}"
-  if [[ "${series}" == 7.* ]]; then
-    sed -i 's/-std=c++11/-std=c++17/g' Makefile
-  fi
+    ./configure "${cfg_args[@]}" || { tail -n 80 config.log >&2; exit 1; }
+  case "${series}" in
+    7.*|8.0) sed -i 's/-std=c++11/-std=c++17/g' Makefile ;;
+  esac
+  sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm/g' Makefile
   make -j"${JOBS}"
   make install
 }
