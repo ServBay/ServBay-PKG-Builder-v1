@@ -129,10 +129,11 @@ jobs:
           $inst = Join-Path $PWD "work\install"
 
           if ($env:PKG_NAME -eq "mariadb") {
-            # MariaDB 10.6-12.x builds cleanly with 0 patches on MSVC ARM64 + Windows Schannel
+            # MariaDB 11.8 LTS native MSVC ARM64 with unified OpenSSL 3.5.0 ARM64
+            $sslArgs = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$env:OPENSSL_ARM64_ROOT`"" } else { "-DWITH_SSL=bundled" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" -DWITH_SSL=system -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR=
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR=
             if errorlevel 1 exit /b 1
             cmake --build "$bld" --parallel
             if errorlevel 1 exit /b 1
@@ -140,6 +141,9 @@ jobs:
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 build failed" }
+            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
+              Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
+            }
           }
           elseif ($env:PKG_NAME -eq "mysql") {
             # Verified 3 core MySQL ARM64 patches (OpenSSL 3.5 LTS across 5.7/8.0/8.4/9.x)
