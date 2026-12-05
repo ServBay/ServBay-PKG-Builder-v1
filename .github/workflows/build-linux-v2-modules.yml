@@ -278,22 +278,7 @@ jobs:
                   cmake --build _build -j"$(nproc)"
                   DESTDIR=/work/pg-dest cmake --install _build
                 elif [[ "${MOD_NAME}" == "pg_jieba" ]]; then
-                  python3.11 - <<PJE
-import hashlib, json, os, subprocess
-from pathlib import Path
-pin = json.loads(Path("/work/runtime-v2/config/modules.json").read_text())["recipes"]["pg_jieba"]["source_pins"][os.environ["MOD_VERSION"]]
-def fetch_unpack(url, sha, dest):
-    arc = Path("/tmp") / (dest.name + ".tar.gz")
-    subprocess.run(["curl", "-fsSL", url, "-o", str(arc)], check=True)
-    actual = hashlib.sha256(arc.read_bytes()).hexdigest()
-    if actual != sha:
-        raise RuntimeError(f"SHA mismatch for {url}: {actual} != {sha}")
-    dest.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["tar", "-xzf", str(arc), "--strip-components=1", "-C", str(dest)], check=True)
-fetch_unpack(pin["component"]["url"], pin["component"]["sha256"], Path("libjieba"))
-if "limonp" in pin["component"]:
-    fetch_unpack(pin["component"]["limonp"]["url"], pin["component"]["limonp"]["sha256"], Path("libjieba/deps/limonp"))
-PJE
+                  python3.11 -c "import hashlib,json,os,subprocess,pathlib; pin=json.loads(pathlib.Path(\"/work/runtime-v2/config/modules.json\").read_text())[\"recipes\"][\"pg_jieba\"][\"source_pins\"][os.environ[\"MOD_VERSION\"]]; f=lambda u,s,d:(pathlib.Path(d).mkdir(parents=True,exist_ok=True), subprocess.run([\"curl\",\"-fsSL\",u,\"-o\",\"/tmp/pje.tgz\"],check=True), (_ for _ in ()).throw(RuntimeError(\"sha mismatch\")) if hashlib.sha256(pathlib.Path(\"/tmp/pje.tgz\").read_bytes()).hexdigest()!=s else None, subprocess.run([\"tar\",\"-xzf\",\"/tmp/pje.tgz\",\"--strip-components=1\",\"-C\",d],check=True)); f(pin[\"component\"][\"url\"],pin[\"component\"][\"sha256\"],\"libjieba\"); f(pin[\"component\"][\"limonp\"][\"url\"],pin[\"component\"][\"limonp\"][\"sha256\"],\"libjieba/deps/limonp\") if \"limonp\" in pin[\"component\"] else None"
                   cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release                     -DCMAKE_PREFIX_PATH="${HOST_PREFIX};${COMMON}"                     -DPostgreSQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config"                     -DPostgreSQL_EXECUTABLE="${HOST_PREFIX}/bin/postgres"
                   cmake --build _build -j"$(nproc)"
                   DESTDIR=/work/pg-dest cmake --install _build
@@ -307,7 +292,7 @@ PJE
                 mkdir -p /work/mod-stage
                 cp -a "/work/pg-dest${HOST_PREFIX}/." /work/mod-stage/
                 find /work/mod-stage -type f | while read -r f; do
-                  if head -c 4 "$f" 2>/dev/null | grep -q $'ELF'; then
+                  if python3.11 -c "import sys; sys.exit(0 if open(sys.argv[1], \"rb\").read(4) == bytes([127]) + b\"ELF\" else 1)" "$f" 2>/dev/null; then
                     strip --strip-unneeded "$f" || true
                     rel="$(python3.11 -c "import os,sys; print(os.path.relpath(\"/opt/servbay/packages/common\", os.path.dirname(sys.argv[1])))" "/opt/servbay/packages/postgresql/${HOST_SERIES}/${f#/work/mod-stage/}")"
                     patchelf --set-rpath "\$ORIGIN:\$ORIGIN/${rel}/lib:\$ORIGIN/${rel}/openssl/3.5/lib" "$f" || true
