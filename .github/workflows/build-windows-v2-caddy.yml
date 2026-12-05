@@ -1,0 +1,169 @@
+name: build-windows-v2-caddy
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact Caddy version (e.g. 2.11.7)
+        required: true
+        type: string
+        default: "2.11.7"
+      arch:
+        description: Target Windows architecture
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - x64
+          - arm64
+      build_revision:
+        description: Build revision integer (default 0)
+        required: false
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        env:
+          ARCH: ${{ inputs.arch }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          arch = os.environ["ARCH"]
+          rows = []
+          if arch in ("all", "x64"):
+              rows.append({"arch": "x64", "goarch": "amd64", "minimum_os": "10.0"})
+          if arch in ("all", "arm64"):
+              rows.append({"arch": "arm64", "goarch": "arm64", "minimum_os": "11.0"})
+          print("matrix=" + json.dumps({"include": rows}))
+          PY
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      - name: Install archive tools
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full jq
+
+      - name: Build Windows Caddy with full ServBay plugin set (xcaddy)
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p stage-bin input
+          chmod +x runtime-v2/ci/build_caddy.sh
+          ./runtime-v2/ci/build_caddy.sh \
+            --version "${VERSION}" \
+            --os windows \
+            --arch "${TARGET_ARCH}" \
+            --output "${PWD}/stage-bin/caddy.exe"
+
+      - name: Verify Windows PE architecture
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          if [[ "${TARGET_ARCH}" == "arm64" ]]; then
+            python3 runtime-windows/arm64/verify_pe_arm64.py --root stage-bin --arch arm64
+          else
+            python3 - <<'PY'
+            import struct
+            from pathlib import Path
+            data = Path("stage-bin/caddy.exe").read_bytes()
+            assert data[:2] == b"MZ", "Not a PE binary"
+            pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+            assert data[pe_off:pe_off+4] == b"PE\0\0", "Invalid PE header"
+            machine = struct.unpack_from("<H", data, pe_off + 4)[0]
+            assert machine == 0x8664, f"Expected AMD64 (0x8664), got {machine:#x}"
+            print("Verified PE32+ x86-64 (0x8664) for stage-bin/caddy.exe")
+            PY
+          fi
+
+      - name: Pack schema-2 Windows Caddy artifact
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          MINIMUM_OS: ${{ matrix.minimum_os }}
+          BUILD_REVISION: ${{ inputs.build_revision }}
+          PRODUCER_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          source_path="input/caddy-${VERSION}-windows-${TARGET_ARCH}.7z"
+          abs_source="$(realpath -m "${source_path}")"
+          (cd stage-bin && 7z a -t7z -mx=5 -y "${abs_source}" caddy.exe >/dev/null)
+          source_sha256="$(sha256sum "${source_path}" | awk '{print $1}')"
+          source_bytes="$(wc -c < "${source_path}")"
+          source_url="https://github.com/caddyserver/caddy/archive/refs/tags/v${VERSION}.tar.gz"
+          jq -n \
+            --arg path "${source_path}" \
+            --arg version "${VERSION}" \
+            --arg sha256 "${source_sha256}" \
+            --arg url "${source_url}" \
+            --argjson bytes "${source_bytes}" \
+            '{path:$path,version:$version,sha256:$sha256,bytes:$bytes,url:$url}' > source.json
+          jq -n \
+            --arg version "${VERSION}" \
+            --arg arch "${TARGET_ARCH}" \
+            --argjson revision "${BUILD_REVISION}" \
+            '{runtime_version:"v2",os:"windows",kind:"package",name:"caddy",version:$version,arch:$arch,build_revision:$revision}' > identity.json
+          jq -n \
+            --arg commit "${PRODUCER_COMMIT}" \
+            --arg run_id "${RUN_ID}" \
+            --argjson run_attempt "${RUN_ATTEMPT}" \
+            '{commit:$commit,run_id:$run_id,run_attempt:$run_attempt}' > producer.json
+          python3 runtime-windows/repack_v2.py \
+            --source source.json \
+            --identity identity.json \
+            --producer producer.json \
+            --minimum-os "${MINIMUM_OS}" \
+            --output-dir v2-output \
+            --seven-zip /usr/bin/7z
+          test -s v2-output/meta.json
+          test -s v2-output/repack-manifest.json
+          test -n "$(find v2-output -maxdepth 1 -type f -name '*.7z' -print -quit)"
+
+      - name: Describe verified artifact
+        id: artifact
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'runtime/ci')
+          import package_meta
+          meta = json.loads(Path('v2-output/meta.json').read_text())
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('artifact_name=' + package_meta.artifact_name(meta) + '\n')
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact.outputs.artifact_name }}
+          if-no-files-found: error
+          path: v2-output/**
+          retention-days: 14

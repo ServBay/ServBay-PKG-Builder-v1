@@ -1716,10 +1716,22 @@ Build_Package_caddy() {
     local package_version=$2
     local provided_filename=$3
 
-    local package_filename="caddy_${package_version}_windows_amd64.zip"
-    local download_url="https://github.com/caddyserver/caddy/releases/download/v${package_version}/${package_filename}"
+    # Build Caddy with the full ServBay plugin set (including transform-encoder)
+    # via xcaddy rather than downloading stock upstream binaries.
+    local stage_dir="${BUILD_DIR}/caddy-${package_version}"
+    rm -rf "${stage_dir}" && mkdir -p "${stage_dir}"
+    bash "${SCRIPT_DIR}/../runtime-v2/ci/build_caddy.sh" \
+        --version "${package_version}" \
+        --os windows \
+        --arch x64 \
+        --output "${stage_dir}/caddy.exe" || return 1
 
-    Build_Package_Generic "$package_name" "$package_version" "$download_url" "$package_filename" "." "caddy-${package_version}" ""
+    local output_dir="${DIST_DIR}/${package_name}"
+    mkdir -p "${output_dir}"
+    local output_archive="${output_dir}/${package_name}-${package_version}-windows-x64.7z"
+    rm -f "${output_archive}"
+    (cd "${stage_dir}" && 7z a -t7z -mx=5 -y "${output_archive}" caddy.exe) || return 1
+    rm -rf "${stage_dir}"
 }
 
 # MongoDB (Using official Windows MSI archives)

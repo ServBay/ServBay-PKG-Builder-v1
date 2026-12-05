@@ -176,9 +176,17 @@ def main() -> int:
                 if not can_dispatch():
                     print(f"[LIMIT] deferring linux core {pkg} {ver}")
                     continue
-                gh_dispatch(BUILDER_REPO, "build-linux-v2.yml", {
-                    "package": pkg, "version": ver, "build_revision": "0",
-                }, args.dry_run)
+                if pkg == "caddy":
+                    curl = f"https://github.com/caddyserver/caddy/archive/refs/tags/v{ver}.tar.gz"
+                    csha = "<caddy-src-sha>" if args.dry_run else sha256_url(curl)
+                    gh_dispatch(BUILDER_REPO, "build-linux-v2.yml", {
+                        "package": "caddy", "version": ver, "mode": "source",
+                        "source_url": curl, "source_sha256": csha, "build_revision": "0",
+                    }, args.dry_run)
+                else:
+                    gh_dispatch(BUILDER_REPO, "build-linux-v2.yml", {
+                        "package": pkg, "version": ver, "build_revision": "0",
+                    }, args.dry_run)
                 dispatched += 1
 
         # 2. Linux v2 dual-arch PostgreSQL & PHP extensions (only for already-live host cores)
@@ -237,7 +245,11 @@ def main() -> int:
                 if not can_dispatch():
                     print(f"[LIMIT] deferring win-arm64 core {pkg} {ver}")
                     continue
-                if pkg in WIN_ARM64_NATIVE:
+                if pkg == "caddy":
+                    gh_dispatch(BUILDER_REPO, "build-windows-v2-caddy.yml", {
+                        "version": ver, "arch": "all", "build_revision": "0",
+                    }, args.dry_run)
+                elif pkg in WIN_ARM64_NATIVE:
                     gh_dispatch(BUILDER_REPO, "build-windows-arm64-native.yml", {
                         "package": pkg, "version": ver, "build_revision": "0",
                     }, args.dry_run)

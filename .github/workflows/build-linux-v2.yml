@@ -142,6 +142,10 @@ jobs:
           SOURCE_SHA256: ${{ matrix.arch == 'arm64' && inputs.source_sha256_arm64 || inputs.source_sha256_x86_64 }}
         run: |
           set -euo pipefail
+          if [[ "${PKG_NAME}" == "caddy" ]]; then
+            echo "::error::Caddy MUST be built with mode=source (xcaddy with full ServBay plugins including transform-encoder), never stock upstream prebuilt." >&2
+            exit 1
+          fi
           mkdir -p staged
           extra_args=()
           [[ -n "${SOURCE_URL}" ]] && extra_args+=(--source-url "${SOURCE_URL}")
@@ -160,6 +164,26 @@ jobs:
                 patchelf --set-rpath '$ORIGIN' "${so}"
               fi
             done
+          fi
+          if [[ "${PKG_NAME}" == "mongodb" ]]; then
+            # RHEL 8 MongoDB prebuilt binaries link libssl.so.1.1 & libcrypto.so.1.1 (absent on Ubuntu 22.04/24.04).
+            # Bundle Rocky 8's OpenSSL 1.1.1 libs into mongodb/<series>/lib and set $ORIGIN RUNPATH
+            # so MongoDB stays glibc<=2.28 AND self-contained on every Linux distro.
+            series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
+            mongo_dir="${PWD}/staged/mongodb/${series}"
+            mkdir -p "${mongo_dir}/lib"
+            docker run --rm --platform "${{ matrix.docker_platform }}" \
+              -v "${mongo_dir}/lib:/out" rockylinux:8 \
+              bash -lc 'cp -L /usr/lib64/libssl.so.1.1 /usr/lib64/libcrypto.so.1.1 /out/'
+            chmod 0755 "${mongo_dir}/lib/libssl.so.1.1" "${mongo_dir}/lib/libcrypto.so.1.1"
+            for bin in "${mongo_dir}"/bin/*; do
+              [[ -f "${bin}" && ! -L "${bin}" ]] || continue
+              if head -c 4 "${bin}" | grep -q $'\x7fELF'; then
+                patchelf --set-rpath '$ORIGIN/../lib' "${bin}"
+              fi
+            done
+            patchelf --set-rpath '$ORIGIN' "${mongo_dir}/lib/libssl.so.1.1"
+            patchelf --set-rpath '$ORIGIN' "${mongo_dir}/lib/libcrypto.so.1.1"
           fi
           python3 - <<'PY'
           import json
@@ -272,6 +296,7 @@ jobs:
             --producer-json producer.json \
             --base-json base.json \
             --source-json source.json \
+            --runtime-common "${SERVBAY_BASE_FULL_PATH}/packages/common" \
             --output-dir out
 
       - uses: actions/upload-artifact@v4

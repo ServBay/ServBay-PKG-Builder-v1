@@ -90,8 +90,17 @@ for dirpath, _, names in os.walk(str(scan_root)):
                 cands.append("$ORIGIN")
             if p.parent.name in ("bin", "sbin") and (p.parent.parent / "lib").is_dir():
                 cands.append("$ORIGIN/../lib")
-            cands.append(rel_origin(p.parent, common_lib))
-            cands.append(rel_origin(p.parent, openssl_lib))
+            rel_common = rel_origin(p.parent, common_lib)
+            rel_openssl = rel_origin(p.parent, openssl_lib)
+            cands.append(rel_common)
+            cands.append(rel_openssl)
+            # Also include one extra parent level so binaries installed under a
+            # 4-level versioned layout (/opt/servbay/package/<pkg>/<series>/<ver>/bin)
+            # resolve common/lib & openssl/3.5/lib via $ORIGIN just like 3-level v2 layout.
+            if rel_common.startswith("$ORIGIN/"):
+                cands.append("$ORIGIN/../" + rel_common[len("$ORIGIN/"):])
+            if rel_openssl.startswith("$ORIGIN/"):
+                cands.append("$ORIGIN/../" + rel_openssl[len("$ORIGIN/"):])
             ordered = list(dict.fromkeys(cands))
             r = subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], stderr=subprocess.PIPE, universal_newlines=True)
             if r.returncode != 0:
@@ -111,15 +120,33 @@ build_nginx() {
   cd "${SRC_DIR}"
   ./configure \
     --prefix="${DEST}" \
+    --with-compat \
+    --with-http_addition_module \
+    --with-http_auth_request_module \
+    --with-http_dav_module \
+    --with-http_degradation_module \
+    --with-http_flv_module \
+    --with-http_gunzip_module \
+    --with-http_gzip_static_module \
+    --with-http_mp4_module \
+    --with-http_random_index_module \
+    --with-http_realip_module \
+    --with-http_secure_link_module \
+    --with-http_slice_module \
     --with-http_ssl_module \
+    --with-http_stub_status_module \
+    --with-http_sub_module \
     --with-http_v2_module \
     --with-http_v3_module \
-    --with-http_realip_module \
-    --with-http_gzip_static_module \
-    --with-http_stub_status_module \
-    --with-stream \
-    --with-stream_ssl_module \
+    --with-mail \
+    --with-mail_ssl_module \
     --with-pcre \
+    --with-pcre-jit \
+    --with-stream \
+    --with-stream_realip_module \
+    --with-stream_ssl_module \
+    --with-stream_ssl_preread_module \
+    --with-threads \
     --with-cc-opt="${CFLAGS}" \
     --with-ld-opt="${LDFLAGS}"
   make -j"${JOBS}"
@@ -195,9 +222,34 @@ build_apache() {
     --prefix="${DEST}" \
     --sbindir="${DEST}/sbin" \
     --enable-so \
+    --enable-mpms-shared=all \
+    --enable-mods-shared=all \
+    --enable-authnz-fcgi \
+    --enable-cgi \
+    --enable-deflate \
+    --enable-cache \
+    --enable-include \
+    --enable-request \
+    --enable-remoteip \
+    --enable-proxy \
+    --enable-proxy-connect \
+    --enable-proxy-ftp \
+    --enable-proxy-http \
+    --enable-proxy-fcgi \
+    --enable-proxy-scgi \
+    --enable-proxy-uwsgi \
+    --enable-proxy-fdpass \
+    --enable-proxy-wstunnel \
+    --enable-proxy-balancer \
+    --enable-proxy-hcheck \
+    --enable-session \
     --enable-ssl \
     --enable-http2 \
-    --enable-mods-shared=most \
+    --enable-proxy-http2 \
+    --enable-dav \
+    --enable-vhost-alias \
+    --enable-rewrite \
+    --enable-headers \
     --with-apr="${COMMON}/bin/apr-1-config" \
     --with-apr-util="${COMMON}/bin/apu-1-config" \
     --with-pcre="${COMMON}/bin/pcre2-config" \
@@ -282,10 +334,19 @@ build_php() {
     "--enable-mysqlnd"
     "--enable-opcache"
     "--enable-pcntl"
+    "--enable-shmop"
     "--enable-soap"
     "--enable-sockets"
+    "--enable-sysvmsg"
+    "--enable-sysvsem"
+    "--enable-sysvshm"
     "--with-curl=${COMMON}"
+    "--with-gettext"
+    "--with-ldap=${COMMON}"
     "--with-openssl=${OPENSSL_PREFIX}"
+    "--with-pgsql=${COMMON}"
+    "--with-pdo-pgsql=${COMMON}"
+    "--with-xsl=${COMMON}"
     "--with-zlib=${COMMON}"
     "--with-bz2=${COMMON}"
     "--with-gmp=${COMMON}"
@@ -323,6 +384,7 @@ build_php() {
         "--with-webp"
         "--with-freetype"
         "--with-zip"
+        "--with-ffi"
         "--with-sodium=${COMMON}"
       )
       ;;
@@ -361,19 +423,56 @@ build_php() {
 }
 
 build_mariadb() {
+  # Match mature macOS build_mariadb() flags:
+  # -DWITH_READLINE=NO compiles MariaDB's bundled editline statically into bin/mariadb
+  # so the client binary never depends on external libedit.so.0 at runtime.
   cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="${DEST}" \
     -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
+    -DEXTRA_CHARSETS=all \
+    -DDEFAULT_CHARSET=utf8mb4 \
+    -DDEFAULT_COLLATION=utf8mb4_general_ci \
+    -DENABLED_LOCAL_INFILE=1 \
+    -DPLUGIN_TOKUDB=NO \
+    -DPLUGIN_ROCKSDB=NO \
+    -DWITH_READLINE=NO \
     -DWITH_SSL=system \
     -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
+    -DWITH_ZSTD=bundled \
     -DWITH_ZLIB=system \
-    -DWITH_PCRE=system \
+    -DWITH_PCRE=bundled \
+    -DWITH_EMBEDDED_SERVER=1 \
+    -DWITH_DEBUG=0 \
+    -DWITH_BIG_TABLES=1 \
+    -DCONNECT_WITH_ODBC=OFF \
+    -DCOMPILATION_COMMENT="ServBay.dev" \
     -DWITH_UNIT_TESTS=OFF \
     -DINSTALL_MYSQLTESTDIR="" \
     -DINSTALL_SQLBENCHDIR=""
   cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
   cmake --install "${SRC_DIR}/_build"
+  # Verify bin/mariadb does NOT dynamically depend on libedit.so.0
+  if readelf -d "${DEST}/bin/mariadb" | grep -q 'libedit\.so'; then
+    echo "ERROR: ${DEST}/bin/mariadb unexpectedly links libedit dynamically!" >&2
+    readelf -d "${DEST}/bin/mariadb" | grep NEEDED >&2
+    exit 1
+  fi
+}
+
+build_caddy() {
+  local target_arch
+  case "$(uname -m)" in
+    x86_64|amd64) target_arch="x86_64" ;;
+    aarch64|arm64) target_arch="arm64" ;;
+    *) echo "Unsupported arch for caddy: $(uname -m)" >&2; exit 1 ;;
+  esac
+  mkdir -p "${DEST}/bin"
+  bash "${REPO_ROOT}/runtime-v2/ci/build_caddy.sh" \
+    --version "${VERSION}" \
+    --os linux \
+    --arch "${target_arch}" \
+    --output "${DEST}/bin/caddy"
 }
 
 build_mysql() {
@@ -493,6 +592,7 @@ build_typesense() {
 
 case "${PKG}" in
   nginx) build_nginx ;;
+  caddy) build_caddy ;;
   redis) build_redis ;;
   memcached) build_memcached ;;
   git) build_git ;;
@@ -513,7 +613,7 @@ case "${PKG}" in
     ;;
 esac
 
-if [[ "${PKG}" != "minio" ]]; then
+if [[ "${PKG}" != "minio" && "${PKG}" != "caddy" ]]; then
   strip_and_rewrite_origin "${DEST}"
 fi
 echo "==> Staged Linux v2 source package ${PKG} ${VERSION} cleanly at ${DEST}"

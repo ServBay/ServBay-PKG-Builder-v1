@@ -86,6 +86,66 @@ def _build_core_manifest(name: str, version: str, payload_root: Path, meta: dict
     }
 
 
+STANDARD_LINUX_BASE_LIBS = {
+    "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1", "libpthread.so.0",
+    "libresolv.so.2", "libutil.so.1", "libnsl.so.1", "libcrypt.so.1",
+    "libgcc_s.so.1", "libstdc++.so.6", "libanl.so.1", "libatomic.so.1",
+    "libz.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1",
+    "linux-vdso.so.1", "linux-vdso64.so.1",
+}
+
+SKIP_OPTIONAL_SO_PACKAGES = {"openjdk", "ollama", "dotnetsdk", "mono"}
+
+
+def _elf_needed(path: Path) -> list[str]:
+    r = subprocess.run(
+        ["readelf", "-d", str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    if r.returncode != 0:
+        return []
+    return re.findall(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", r.stdout)
+
+
+def verify_elf_needed(payload_root: Path, pkg_name: str, runtime_common: Path | None):
+    """Fail build if any packaged ELF binary has an unbundled DT_NEEDED library."""
+    if runtime_common is None or not shutil.which("readelf"):
+        return
+    available = set(STANDARD_LINUX_BASE_LIBS)
+    for lib_dir in (runtime_common / "lib", runtime_common / "openssl" / "3.5" / "lib"):
+        if lib_dir.is_dir():
+            for entry in lib_dir.iterdir():
+                if ".so" in entry.name:
+                    available.add(entry.name)
+    for item in payload_root.rglob("*.so*"):
+        available.add(item.name)
+
+    missing: list[tuple[str, list[str]]] = []
+    for item in sorted(payload_root.rglob("*")):
+        if item.is_symlink() or not item.is_file():
+            continue
+        if any(part == "testdata" for part in item.parts):
+            continue
+        if pkg_name in SKIP_OPTIONAL_SO_PACKAGES and item.parent.name not in ("bin", "sbin"):
+            continue
+        try:
+            with item.open("rb") as h:
+                if h.read(4) != b"\x7fELF":
+                    continue
+        except OSError:
+            continue
+        needed = _elf_needed(item)
+        unbundled = [lib for lib in needed if lib not in available]
+        if unbundled:
+            missing.append((item.relative_to(payload_root).as_posix(), unbundled))
+
+    if missing:
+        details = "; ".join(f"{rel} needs {libs}" for rel, libs in missing[:10])
+        raise ValueError(
+            f"ELF DT_NEEDED gate failed for {pkg_name} ({len(missing)} binaries with unbundled libs): {details}"
+        )
+
+
 def pack_staged_linux_package(
     *,
     staged_root: Path,
@@ -98,6 +158,7 @@ def pack_staged_linux_package(
     source: dict,
     output_dir: Path,
     max_glibc: str = "2.28",
+    runtime_common: Path | None = None,
 ):
     layout = package_layout.package_layout(name, version, os="linux", arch=arch)
     package_root = layout["package_root"]
@@ -109,6 +170,8 @@ def pack_staged_linux_package(
         raise ValueError(f"Staged Linux package directory missing expected root: {payload_root}")
     if not (staged_root / entrypoint).exists():
         raise ValueError(f"Staged Linux package missing declared entrypoint: {entrypoint}")
+
+    verify_elf_needed(payload_root, layout["name"], runtime_common)
 
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -175,6 +238,7 @@ def main():
     parser.add_argument("--source-json", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--max-glibc", default="2.28")
+    parser.add_argument("--runtime-common", type=Path, default=None)
     args = parser.parse_args()
 
     result = pack_staged_linux_package(
@@ -188,6 +252,7 @@ def main():
         source=json.loads(args.source_json.read_text(encoding="utf-8")),
         output_dir=args.output_dir,
         max_glibc=args.max_glibc,
+        runtime_common=args.runtime_common,
     )
     print(json.dumps(result, indent=2))
 
