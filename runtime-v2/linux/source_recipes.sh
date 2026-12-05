@@ -252,7 +252,7 @@ build_php() {
   local patch_dir="${REPO_ROOT}/runtime-v2/patch"
   local patches=()
   case "${series}" in
-    7.0) patches=( "php-openssl3/openssl.patch:p1" "php7.0/icu.patch:p0" "php7.0/icu-2.patch:p1" "php7.0/onig.patch:p0" "php7.0/zend-sprintf.patch:p1" "php7.0/gd-configure-runtime-test.patch:p1" "php7.0/tidy-buffio-header.patch:p1" ) ;;
+    7.0) patches=( "php-openssl3/openssl.patch:p1" "php7.0/icu.patch:p0" "php7.0/icu-2.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.0/gd-configure-runtime-test.patch:p1" "php7.0/tidy-buffio-header.patch:p1" ) ;;
     7.1) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.1/icu.patch:p1" "php7.1/gd-configure-runtime-test.patch:p1" ) ;;
     7.2) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.2/icu.patch:p1" "php7.2/gd-configure-runtime-test.patch:p1" ) ;;
     7.3) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.3/icu.patch:p1" "php7.3/gd-configure-runtime-test.patch:p1" ) ;;
