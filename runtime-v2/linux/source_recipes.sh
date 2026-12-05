@@ -309,7 +309,6 @@ build_php() {
         "--enable-zip"
         "--with-libzip=${COMMON}"
       )
-      [[ "${series}" == "7.0" ]] && cfg_args+=( "--with-onig=${COMMON}" )
       [[ "${series}" == "7.2" || "${series}" == "7.3" ]] && cfg_args+=( "--with-sodium=${COMMON}" )
       [[ "${series}" == "7.3" ]] && cfg_args+=( "--without-pcre-jit" )
       ;;
@@ -333,7 +332,7 @@ build_php() {
   local php_cxxflags="${CXXFLAGS}"
   case "${series}" in
     7.0|7.1|7.2|7.3)
-      php_cflags="${CFLAGS} -DTRUE=1 -DFALSE=0"
+      php_cflags="${CFLAGS} -DTRUE=1 -DFALSE=0 -include stdbool.h"
       php_cxxflags="${CXXFLAGS} -std=c++17 -DTRUE=1 -DFALSE=0"
       ;;
     7.4|8.0)
@@ -388,7 +387,7 @@ build_mysql() {
       -DWITH_LZ4=system \
       -DWITH_ICU=system \
       -DWITH_PROTOBUF=bundled \
-      -DCMAKE_EXE_LINKER_FLAGS="-L${COMMON}/lib -ltinfow" \
+      -DCMAKE_EXE_LINKER_FLAGS="-L${COMMON}/lib -Wl,-rpath,${COMMON}/lib -Wl,--as-needed -ltinfow" \
       -DWITH_UNIT_TESTS=OFF \
       -DINSTALL_MYSQLTESTDIR=""
     cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
