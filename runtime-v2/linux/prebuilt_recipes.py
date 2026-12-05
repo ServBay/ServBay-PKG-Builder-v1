@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -186,8 +187,8 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
     "ngrok": PrebuiltSpec(
         name="ngrok",
         url_templates=_arch_map(
-            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-{version}-linux-amd64.tgz",
-            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-{version}-linux-arm64.tgz",
+            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz",
+            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-arm64.tgz",
         ),
         archive_kind="tar",
         stage_mode="single_bin",
@@ -207,8 +208,8 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
     "pinggy": PrebuiltSpec(
         name="pinggy",
         url_templates=_arch_map(
-            "https://s3.ap-south-1.amazonaws.com/public.pinggy.binaries/cli/v{version}/linux/amd64/pinggy",
-            "https://s3.ap-south-1.amazonaws.com/public.pinggy.binaries/cli/v{version}/linux/arm64/pinggy",
+            "https://github.com/Pinggy-io/cli-js/releases/download/v{version}/pinggy-linux-x64",
+            "https://github.com/Pinggy-io/cli-js/releases/download/v{version}/pinggy-linux-arm64",
         ),
         archive_kind="raw_bin",
         stage_mode="single_bin",
@@ -257,6 +258,15 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
         ),
         archive_kind="tar",
         stage_mode="strip1_tree",
+    ),
+    "ollama": PrebuiltSpec(
+        name="ollama",
+        url_templates=_arch_map(
+            "https://github.com/ollama/ollama/releases/download/v{version}/ollama-linux-amd64.tar.zst",
+            "https://github.com/ollama/ollama/releases/download/v{version}/ollama-linux-arm64.tar.zst",
+        ),
+        archive_kind="tar_zst",
+        stage_mode="tree",
     ),
     "adminer": PrebuiltSpec(
         name="adminer",
@@ -357,6 +367,8 @@ def stage_prebuilt_archive(
             extract_dir.mkdir()
             if spec.archive_kind == "tar":
                 _safe_extract_tar(archive_path, extract_dir)
+            elif spec.archive_kind == "tar_zst":
+                subprocess.run(["tar", "--zstd", "-xf", str(archive_path), "-C", str(extract_dir)], check=True)
             elif spec.archive_kind == "zip":
                 _safe_extract_zip(archive_path, extract_dir)
             else:

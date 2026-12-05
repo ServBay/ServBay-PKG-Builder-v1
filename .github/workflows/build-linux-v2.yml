@@ -127,6 +127,10 @@ jobs:
           print("Layout:", json.dumps(layout))
           PY
 
+      - name: Install zstd for prebuilt archives
+        if: inputs.mode == 'prebuilt'
+        run: sudo apt-get update && sudo apt-get install -y zstd
+
       - name: Stage prebuilt Linux package
         if: ${{ (inputs.mode || 'prebuilt') == 'prebuilt' }}
         env:

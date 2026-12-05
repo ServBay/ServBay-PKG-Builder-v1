@@ -69,7 +69,14 @@ jobs:
           set -euo pipefail
           source_filename="$(basename "${SOURCE_URL}")"
           mkdir -p verify-extract
-          7z x -y -overify-extract "input/${source_filename}" >/dev/null
+          case "${source_filename}" in
+            *.tar.xz|*.tar.gz|*.tgz|*.tar.bz2)
+              tar -xf "input/${source_filename}" -C verify-extract ;;
+            *.exe|*.php|*.phar)
+              cp "input/${source_filename}" "verify-extract/${source_filename}" ;;
+            *)
+              7z x -y -overify-extract "input/${source_filename}" >/dev/null ;;
+          esac
           extra_args=()
           if [[ "${PKG}" == "redis" || "${PKG}" == "pinggy" ]]; then
             extra_args+=(--allow-prism-x64)
@@ -101,13 +108,28 @@ jobs:
           # repack_v2.py expects a .7z input; if upstream provides .zip (e.g. .NET SDK), normalize losslessly.
           if [[ "${source_filename}" != *.7z ]]; then
             mkdir -p zip-stage
-            7z x -y -ozip-stage "${source_path}" >/dev/null
+            case "${source_filename}" in
+              *.tar.xz|*.tar.gz|*.tgz|*.tar.bz2)
+                tar -xf "${source_path}" -C zip-stage ;;
+              *.php)
+                cp "${source_path}" "zip-stage/adminer.php" ;;
+              *.phar)
+                if [[ "${VERSION}" == 2.2.* ]]; then
+                  cp "${source_path}" "zip-stage/composer-2.2"
+                else
+                  cp "${source_path}" "zip-stage/composer"
+                fi ;;
+              *.exe)
+                cp "${source_path}" "zip-stage/${PKG}.exe" ;;
+              *)
+                7z x -y -ozip-stage "${source_path}" >/dev/null ;;
+            esac
             pack_dir="zip-stage"
             entries=("${pack_dir}"/*)
             if [[ ${#entries[@]} -eq 1 && -d "${entries[0]}" ]]; then
               top_name="$(basename "${entries[0]}")"
               case "${top_name}" in
-                bin|lib|conf|etc|share|include|ssl|modules|cgi-bin) ;;
+                bin|lib|conf|etc|share|include|ssl|modules|cgi-bin|rustc) ;;
                 *) pack_dir="${entries[0]}" ;;
               esac
             fi
