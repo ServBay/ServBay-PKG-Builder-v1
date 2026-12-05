@@ -195,6 +195,8 @@ jobs:
                 ./configure --with-php-config="${HOST_PREFIX}/bin/php-config" ${CONFIGURE_ARGS}
                 if [[ "${MOD_NAME}" == "memcached" && -f /tmp/mc-lib/libmemcached.so ]]; then
                   sed -i "s|-lmemcachedutil|${COMMON}/lib/libmemcachedutil.so|g; s|-lmemcached|${COMMON}/lib/libmemcached.so|g" Makefile
+                elif [[ "${MOD_NAME}" == "memcached" && -f /tmp/mc-pic/lib/libmemcached.a ]]; then
+                  sed -i "s|-lmemcachedutil|/tmp/mc-pic/lib/libmemcachedutil.a|g; s|-lmemcached|/tmp/mc-pic/lib/libmemcached.a|g" Makefile
                 fi
                 make -j"$(nproc)"
                 EXT_REL="$("${HOST_PREFIX}/bin/php-config" --extension-dir | sed "s|^.*/lib/php/extensions/|lib/php/extensions/|")"

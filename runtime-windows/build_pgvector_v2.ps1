@@ -118,6 +118,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "7-Zip core extraction failed with exit code $LASTEXITCODE" }
     $core = Get-Item -LiteralPath (Join-Path $coreExtract ('postgresql\' + $PostgresqlMajor)) -ErrorAction Stop
     if (-not $core.PSIsContainer) { throw 'Extracted PostgreSQL major root is not a directory' }
+    if (-not (Test-Path -LiteralPath (Join-Path $core.FullName 'lib\postgres.lib') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $core.FullName 'lib\postgres.exe.lib') -PathType Leaf)) {
+        [IO.File]::Copy((Join-Path $core.FullName 'lib\postgres.exe.lib'), (Join-Path $core.FullName 'lib\postgres.lib'))
+    }
     foreach ($relative in 'bin\pg_config.exe', 'include\server\postgres.h', 'lib\postgres.lib') {
         if (-not (Test-Path -LiteralPath (Join-Path $core.FullName $relative) -PathType Leaf)) {
             throw "Extracted core lacks $relative"

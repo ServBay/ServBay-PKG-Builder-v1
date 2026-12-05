@@ -138,6 +138,7 @@ jobs:
             call "$env:VCVARSALL" arm64
             cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
+            python -c "import pathlib, re; [p.write_text(re.sub(r'(file\(INSTALL\b[^)]*\.pdb\"[^)]*)(\)\s*)', lambda m: m.group(1) + (' OPTIONAL' if 'OPTIONAL' not in m.group(1) else '') + m.group(2), p.read_text(encoding='utf-8')), encoding='utf-8') for p in pathlib.Path(r'$bld').rglob('cmake_install.cmake')]" || exit /b 1
             cmake --install "$bld" || exit /b 1
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
