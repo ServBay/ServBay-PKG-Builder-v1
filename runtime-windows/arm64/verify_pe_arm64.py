@@ -70,7 +70,7 @@ def _is_cross_target_shim(rel_posix: str) -> bool:
     return any(part in padded for part in CROSS_TARGET_SHIM_PARTS)
 
 
-def verify_tree(root: Path, arch: str, *, allow_x64_prism=False, allow_cross_shims=False):
+def verify_tree(root: Path, arch: str, *, allow_x64_prism=False, allow_cross_shims=False, allow_no_pe=False):
     expected = EXPECTED_MACHINE[arch]
     allowed = {expected}
     if arch == "arm64" and allow_x64_prism:
@@ -90,7 +90,7 @@ def verify_tree(root: Path, arch: str, *, allow_x64_prism=False, allow_cross_shi
             continue
         if machine not in allowed:
             failures.append(f"{path.relative_to(root)}: unexpected PE machine {machine:#06x} (expected {expected:#06x})")
-    if checked == 0:
+    if checked == 0 and not allow_no_pe:
         failures.append(f"{root}: no PE binaries found")
     return checked, failures
 
@@ -103,11 +103,14 @@ def main():
                         help="Explicitly allow x86_64 PE binaries for verified Prism-compat packages (redis, pinggy)")
     parser.add_argument("--allow-cross-shims", action="store_true",
                         help="Allow official upstream cross-target SDK shims (e.g. .NET SDK TestHostNetFramework/DotnetTools)")
+    parser.add_argument("--allow-no-pe", action="store_true",
+                        help="Allow pure script/JVM archives with zero PE binaries (e.g. maven, phpmyadmin, adminer, composer)")
     args = parser.parse_args()
     checked, failures = verify_tree(
         Path(args.root), args.arch,
         allow_x64_prism=args.allow_prism_x64,
         allow_cross_shims=args.allow_cross_shims,
+        allow_no_pe=args.allow_no_pe,
     )
     if failures:
         for item in failures:

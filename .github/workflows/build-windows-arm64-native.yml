@@ -138,7 +138,7 @@ jobs:
             if errorlevel 1 exit /b 1
             cmake --install "$bld"
           "@
-            cmd.exe /c $cmd
+            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 build failed" }
           }
           elseif ($env:PKG_NAME -eq "mysql") {
@@ -172,7 +172,7 @@ jobs:
             if errorlevel 1 exit /b 1
             cmake --install "$bld"
           "@
-            cmd.exe /c $cmd
+            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 build failed" }
           }
           elseif ($env:PKG_NAME -eq "postgresql") {
@@ -199,7 +199,7 @@ jobs:
             if errorlevel 1 exit /b 1
             ninja -C "$bld" install
           "@
-            cmd.exe /c $cmd
+            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 build failed" }
           }
           elseif ($env:PKG_NAME -eq "nginx") {
@@ -236,7 +236,7 @@ jobs:
             if errorlevel 1 exit /b 1
             nmake
           "@
-            cmd.exe /c $cmd
+            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "Nginx ARM64 build failed" }
             New-Item -ItemType Directory -Force -Path "$inst\sbin", "$inst\conf" | Out-Null
             Copy-Item (Join-Path $src "objs\nginx.exe") "$inst\sbin\nginx.exe" -Force
