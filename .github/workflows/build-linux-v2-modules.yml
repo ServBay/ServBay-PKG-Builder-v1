@@ -165,6 +165,7 @@ jobs:
               cd /work/mod-src
               if [[ "${HOST_TYPE}" == "php" ]]; then
                 HOST_PREFIX="/opt/servbay/packages/php/${HOST_SERIES}"
+                mkdir -p /work/staged/php && ln -sfn "${HOST_PREFIX}" "/work/staged/php/${HOST_SERIES}"
                 if [[ "${MOD_NAME}" == "phalcon" && ! -f config.m4 && -f ext/config.m4 ]]; then
                   cd ext
                 elif [[ "${MOD_NAME}" == "scws" && ! -f config.m4 && -f phpext/config.m4 ]]; then

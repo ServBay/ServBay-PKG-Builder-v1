@@ -103,7 +103,7 @@ jobs:
       - name: Write exact module binding, run native smoke test, and finalize schema-2 package
         shell: python
         run: |
-          import json, os, shutil, socket, subprocess, tempfile
+          import json, os, shutil, socket, subprocess, sys, tempfile
           from pathlib import Path
 
           arch = os.environ["CANONICAL_ARCH"]
@@ -166,7 +166,7 @@ jobs:
                   port = s.getsockname()[1]
 
               pg_env = dict(os.environ)
-              pg_env["PATH"] = f"{pg_root / 'bin'};{pg_root / 'lib'};C:\\Windows\\System32;C:\\Windows"
+              pg_env["PATH"] = f"{pg_root / 'bin'};{pg_root / 'lib'};{Path(sys.executable).parent};C:\\Windows\\System32;C:\\Windows"
               subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], check=True, env=pg_env)
               subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "-t", "60", "start"], check=True, env=pg_env)
               try:
