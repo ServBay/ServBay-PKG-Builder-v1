@@ -144,7 +144,10 @@ jobs:
             }
           }
           elseif ($env:PKG_NAME -eq "mysql") {
-            # Verified 3 core MySQL ARM64 patches (OpenSSL 3.5 LTS across 5.7/8.0/8.4/9.x)
+            # Verified core MySQL ARM64 patches (OpenSSL 3.5 LTS static across 8.4/9.x)
+            if ($env:OPENSSL_ARM64_ROOT -and -not (Test-Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c")) {
+              Set-Content -Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c" -Value "/* static OpenSSL 3.5 */" -Encoding ascii
+            }
             python -c @"
           from pathlib import Path
           src = Path(r'$src')
@@ -152,7 +155,13 @@ jobs:
           if ssl_cmake.is_file():
               t = ssl_cmake.read_text(encoding='utf-8')
               if '-arm64' not in t and '-x64' in t:
-                  ssl_cmake.write_text(t.replace('\"-x64\"', '\"-arm64\" \"-x64\"'), encoding='utf-8')
+                  t = t.replace('\"-x64\"', '\"-arm64\" \"-x64\"')
+              if 'Cannot find SSL dynamic libraries' in t:
+                  t = t.replace(
+                      'MESSAGE(FATAL_ERROR \"Cannot find SSL dynamic libraries\")',
+                      'MESSAGE(STATUS \"Using static OpenSSL libraries\")\n        ADD_CUSTOM_TARGET(copy_openssl_dlls)'
+                  )
+              ssl_cmake.write_text(t, encoding='utf-8')
           os0 = src / 'storage/innobase/include/os0atomic.h'
           if os0.is_file():
               t = os0.read_text(encoding='utf-8')
@@ -174,7 +183,7 @@ jobs:
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 build failed" }
-            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
+            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
           }
@@ -197,16 +206,17 @@ jobs:
                   slock.write_text(t, encoding='utf-8')
           "@
             $sslMeson = if ($env:OPENSSL_ARM64_ROOT) {
-              "-Dextra_include_dirs=`"$env:OPENSSL_ARM64_ROOT\include`" -Dextra_lib_dirs=`"$env:OPENSSL_ARM64_ROOT\lib`" -Dc_link_args=crypt32.lib,ws2_32.lib"
+              "-Dextra_include_dirs=`"$env:OPENSSL_ARM64_ROOT\include`" -Dextra_lib_dirs=`"$env:OPENSSL_ARM64_ROOT\lib`""
             } else { "" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
+            set LDFLAGS=crypt32.lib ws2_32.lib
             meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl $sslMeson -Dzlib=disabled -Dlz4=disabled -Dzstd=disabled -Dicu=disabled || exit /b 1
             ninja -C "$bld" install || exit /b 1
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 build failed" }
-            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
+            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
           }
