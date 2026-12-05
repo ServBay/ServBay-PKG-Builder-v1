@@ -206,6 +206,11 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
+            if (Test-Path "$pgDeps\bin\icu*.dll") {
+              Copy-Item "$pgDeps\bin\icu*.dll" "$inst\bin\" -Force
+            }
+            & "$inst\bin\initdb.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 initdb.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "postgresql") {
             # PG 16-19 via Meson + Ninja + MSVC ARM64 (2 verified patches: msvc_gendef.pl + s_lock.h)
@@ -230,13 +235,57 @@ jobs:
           '@
             python -c $pgPatch "$src"
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 patch failed" }
-            $sslMeson = if ($env:OPENSSL_ARM64_ROOT) {
-              "-Dextra_include_dirs=`"$env:OPENSSL_ARM64_ROOT\include`" -Dextra_lib_dirs=`"$env:OPENSSL_ARM64_ROOT\lib`""
-            } else { "" }
+            # Stage native ARM64 deps: zlib 1.3.2 (static), libzstd 1.5.7 (static), ICU 77.1, lz4 1.10.0 (static)
+            $pgDeps = Join-Path $PWD "work\pg-deps"
+            New-Item -ItemType Directory -Force -Path "$pgDeps\include", "$pgDeps\lib\pkgconfig", "$pgDeps\bin" | Out-Null
+            foreach ($depZip in @("zlib-1.3.2-1-vs17-arm64.zip", "libzstd-1.5.7-vs17-arm64.zip", "ICU-77.1-1-vs17-arm64.zip")) {
+              $zf = Join-Path $PWD "work\$depZip"
+              Invoke-WebRequest -UseBasicParsing -Uri "https://downloads.php.net/~windows/php-sdk/deps/vs17/arm64/$depZip" -OutFile $zf
+              Expand-Archive -LiteralPath $zf -DestinationPath $pgDeps -Force
+            }
+            if (Test-Path "$pgDeps\lib\zlib_a.lib") {
+              Copy-Item "$pgDeps\lib\zlib_a.lib" "$pgDeps\lib\zlib.lib" -Force
+              Copy-Item "$pgDeps\lib\zlib_a.lib" "$pgDeps\lib\z.lib" -Force
+            }
+            if (Test-Path "$pgDeps\lib\libzstd_a.lib") {
+              Copy-Item "$pgDeps\lib\libzstd_a.lib" "$pgDeps\lib\libzstd.lib" -Force
+              Copy-Item "$pgDeps\lib\libzstd_a.lib" "$pgDeps\lib\zstd.lib" -Force
+            }
+            # Build static lz4 1.10.0 ARM64 (~5s with CMake + Ninja)
+            $lz4Tar = Join-Path $PWD "work\lz4-1.10.0.tar.gz"
+            $lz4Src = Join-Path $PWD "work\lz4-src"
+            $lz4Bld = Join-Path $PWD "work\lz4-bld"
+            New-Item -ItemType Directory -Force -Path $lz4Src | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/lz4/lz4/archive/refs/tags/v1.10.0.tar.gz" -OutFile $lz4Tar
+            & tar.exe -xzf $lz4Tar -C $lz4Src --strip-components=1
+            $lz4Cmd = @"
+            call "$env:VCVARSALL" arm64
+            cmake -S "$lz4Src\build\cmake" -B "$lz4Bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$pgDeps" -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DLZ4_BUILD_CLI=OFF -DLZ4_BUILD_LEGACY_LZ4C=OFF || exit /b 1
+            cmake --build "$lz4Bld" || exit /b 1
+            cmake --install "$lz4Bld" || exit /b 1
+          "@
+            Set-Content -Path "work\lz4.cmd" -Value $lz4Cmd -Encoding ascii
+            cmd.exe /c "work\lz4.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "LZ4 ARM64 build failed" }
+            if ((Test-Path "$pgDeps\lib\lz4.lib") -and -not (Test-Path "$pgDeps\lib\liblz4.lib")) {
+              Copy-Item "$pgDeps\lib\lz4.lib" "$pgDeps\lib\liblz4.lib" -Force
+            } elseif ((Test-Path "$pgDeps\lib\liblz4.lib") -and -not (Test-Path "$pgDeps\lib\lz4.lib")) {
+              Copy-Item "$pgDeps\lib\liblz4.lib" "$pgDeps\lib\lz4.lib" -Force
+            }
+            $pgDepsPosix = $pgDeps.Replace('\', '/')
+            Set-Content -Path "$pgDeps\lib\pkgconfig\zlib.pc" -Encoding ascii -Value "prefix=$pgDepsPosix`nincludedir=`${prefix}/include`nlibdir=`${prefix}/lib`nName: zlib`nDescription: zlib`nVersion: 1.3.2`nLibs: -L`${libdir} -lzlib`nCflags: -I`${includedir}"
+            Set-Content -Path "$pgDeps\lib\pkgconfig\libzstd.pc" -Encoding ascii -Value "prefix=$pgDepsPosix`nincludedir=`${prefix}/include`nlibdir=`${prefix}/lib`nName: libzstd`nDescription: zstd`nVersion: 1.5.7`nLibs: -L`${libdir} -llibzstd`nCflags: -I`${includedir}"
+            Set-Content -Path "$pgDeps\lib\pkgconfig\liblz4.pc" -Encoding ascii -Value "prefix=$pgDepsPosix`nincludedir=`${prefix}/include`nlibdir=`${prefix}/lib`nName: liblz4`nDescription: lz4`nVersion: 1.10.0`nLibs: -L`${libdir} -llz4`nCflags: -I`${includedir}"
+            Set-Content -Path "$pgDeps\lib\pkgconfig\icu-uc.pc" -Encoding ascii -Value "prefix=$pgDepsPosix`nincludedir=`${prefix}/include`nlibdir=`${prefix}/lib`nName: icu-uc`nDescription: ICU UC`nVersion: 77.1`nLibs: -L`${libdir} -licuuc`nCflags: -I`${includedir}"
+            Set-Content -Path "$pgDeps\lib\pkgconfig\icu-i18n.pc" -Encoding ascii -Value "prefix=$pgDepsPosix`nincludedir=`${prefix}/include`nlibdir=`${prefix}/lib`nName: icu-i18n`nDescription: ICU I18N`nVersion: 77.1`nRequires: icu-uc`nLibs: -L`${libdir} -licuin`nCflags: -I`${includedir}"
+
+            $extraInc = if ($env:OPENSSL_ARM64_ROOT) { "$env:OPENSSL_ARM64_ROOT\include,$pgDeps\include" } else { "$pgDeps\include" }
+            $extraLib = if ($env:OPENSSL_ARM64_ROOT) { "$env:OPENSSL_ARM64_ROOT\lib,$pgDeps\lib" } else { "$pgDeps\lib" }
             $setupCmd = @"
             call "$env:VCVARSALL" arm64
+            set PKG_CONFIG_PATH=$pgDeps\lib\pkgconfig
             set LDFLAGS=crypt32.lib ws2_32.lib
-            meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl $sslMeson -Dzlib=disabled -Dlz4=disabled -Dzstd=disabled -Dicu=disabled
+            meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl -Dextra_include_dirs="$extraInc" -Dextra_lib_dirs="$extraLib" -Dzlib=enabled -Dlz4=enabled -Dzstd=enabled -Dicu=enabled
           "@
             Set-Content -Path "work\setup.cmd" -Value $setupCmd -Encoding ascii
             $setupOut = cmd.exe /c "work\setup.cmd" 2>&1
@@ -300,7 +349,7 @@ jobs:
             $cmd = @"
             call "$env:VCVARSALL" arm64
             cd /d "$src"
-            "$bash" -c "$cfg --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_realip_module --with-http_gzip_static_module --with-http_stub_status_module --with-stream --with-stream_ssl_module"
+            "$bash" -c "$cfg --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-http_addition_module --with-http_auth_request_module --with-http_dav_module --with-http_flv_module --with-http_gunzip_module --with-http_gzip_static_module --with-http_mp4_module --with-http_random_index_module --with-http_realip_module --with-http_secure_link_module --with-http_slice_module --with-http_stub_status_module --with-http_sub_module --with-mail --with-mail_ssl_module --with-stream --with-stream_realip_module --with-stream_ssl_module --with-stream_ssl_preread_module"
             if errorlevel 1 exit /b 1
             nmake
           "@
