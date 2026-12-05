@@ -199,12 +199,12 @@ jobs:
                     CONFIGURE_ARGS="--with-scws=${COMMON}"
                   fi
                 elif [[ "${MOD_NAME}" == "imap" ]]; then
-                  export ac_cv_utf8_mime2text=new
-                  export ac_cv_u8t_decompose=yes
-                  export CFLAGS="${CFLAGS:-} -I${COMMON}/imap-uw/include -Wno-incompatible-pointer-types"
-                  export LDFLAGS="${LDFLAGS} -L${COMMON}/imap-uw/lib"
+                  rm -rf /tmp/imap-uw && cp -a "${COMMON}/imap-uw" /tmp/imap-uw
+                  sed -i "s|os_mac.h|os_lnx.h|g" /tmp/imap-uw/include/osdep.h
+                  export CFLAGS="${CFLAGS:-} -I/tmp/imap-uw/include -Wno-incompatible-pointer-types"
+                  export LDFLAGS="${LDFLAGS} -L/tmp/imap-uw/lib"
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
-                    CONFIGURE_ARGS="--with-imap=${COMMON}/imap-uw --with-imap-ssl=${OPENSSL_PREFIX}"
+                    CONFIGURE_ARGS="--with-imap=/tmp/imap-uw --with-imap-ssl=${OPENSSL_PREFIX}"
                   fi
                 elif [[ "${MOD_NAME}" == "pdo_sqlsrv" ]]; then
                   if [[ "${HOST_SERIES}" == "8.5" ]]; then
