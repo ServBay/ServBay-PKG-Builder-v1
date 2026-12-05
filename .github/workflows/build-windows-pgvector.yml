@@ -101,9 +101,8 @@ jobs:
           & .\runtime-windows\build_pgvector_v2.ps1 -Arch $env:TARGET_ARCH -SourceArchive .\pgvector.tar.gz -CoreArchive .\postgresql-core.7z -OutputDir .\pgvector-build -ExpectedSourceSha256 $env:PGVECTOR_SHA256 -ExpectedCoreArchiveSha256 $env:POSTGRESQL_CORE_SHA256 -SourceVersion $env:PGVECTOR_VERSION -PostgresqlMajor $env:POSTGRESQL_MAJOR -SevenZip $env:SEVEN_ZIP
           if ($LASTEXITCODE -ne 0) { throw "pgvector build producer failed" }
       - name: Write exact module binding, run native smoke test, and finalize schema-2 package
-        shell: pwsh
+        shell: python
         run: |
-          $pyScript = @'
           import json, os, shutil, socket, subprocess, tempfile
           from pathlib import Path
 
@@ -218,9 +217,6 @@ jobs:
               "--output-dir", "pgvector-final",
               "--seven-zip", seven,
           ], check=True)
-'@
-          $pyScript | python -
-          if ($LASTEXITCODE -ne 0) { throw 'pgvector native smoke test or finalize failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: pkg2-windows-${{ env.CANONICAL_ARCH }}-postgresql-extension-vector-${{ env.PGVECTOR_VERSION }}-pgsql${{ env.POSTGRESQL_MAJOR }}
