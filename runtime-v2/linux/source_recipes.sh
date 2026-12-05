@@ -297,7 +297,7 @@ build_php() {
   )
   case "${series}" in
     7.0|7.1|7.2|7.3)
-      sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm/g' configure
+      sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm -lpthread/g' configure
       cfg_args+=(
         "--with-gd"
         "--with-jpeg-dir=${COMMON}"
@@ -335,16 +335,16 @@ build_php() {
   esac
   env "${extra_env[@]}" \
     CXXFLAGS="${php_cxxflags}" \
-    LIBS="-ltinfo -lsharpyuv -lm ${LIBS:-}" \
+    LIBS="-ltinfo -lsharpyuv -lm -lpthread ${LIBS:-}" \
     WEBP_CFLAGS="-I${COMMON}/include" \
-    WEBP_LIBS="-L${COMMON}/lib -lwebp -lsharpyuv -lm" \
+    WEBP_LIBS="-L${COMMON}/lib -lwebp -lsharpyuv -lm -lpthread" \
     LIBZIP_CFLAGS="-I${COMMON}/include" \
     LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
-    ./configure "${cfg_args[@]}" || { tail -n 80 config.log >&2; exit 1; }
+    ./configure "${cfg_args[@]}" || { grep -n -C 15 'WebPGetInfo' config.log >&2 || tail -n 60 config.log >&2; exit 1; }
   case "${series}" in
     7.*|8.0) sed -i 's/-std=c++11/-std=c++17/g' Makefile ;;
   esac
-  sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm/g' Makefile
+  sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm -lpthread/g' Makefile
   make -j"${JOBS}"
   make install
 }

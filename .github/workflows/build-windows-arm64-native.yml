@@ -151,32 +151,44 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and -not (Test-Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c")) {
               Set-Content -Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c" -Value "/* static OpenSSL 3.5 */" -Encoding ascii
             }
-            python -c @"
+            $mysqlPatch = @'
+          import sys
           from pathlib import Path
-          src = Path(r'$src')
-          ssl_cmake = src / 'cmake/ssl.cmake'
+          src = Path(sys.argv[1])
+          ssl_cmake = src / "cmake/ssl.cmake"
           if ssl_cmake.is_file():
-              t = ssl_cmake.read_text(encoding='utf-8')
-              if '-arm64' not in t and '-x64' in t:
-                  t = t.replace('\"-x64\"', '\"-arm64\" \"-x64\"')
-              if 'Cannot find SSL dynamic libraries' in t:
+              t = ssl_cmake.read_text(encoding="utf-8")
+              if "-arm64" not in t and "-x64" in t:
+                  t = t.replace('"-x64"', '"-arm64" "-x64"')
+              if "Cannot find SSL dynamic libraries" in t:
                   t = t.replace(
-                      'MESSAGE(FATAL_ERROR \"Cannot find SSL dynamic libraries\")',
-                      'MESSAGE(STATUS \"Using static OpenSSL libraries\")\n        ADD_CUSTOM_TARGET(copy_openssl_dlls)'
+                      'MESSAGE(FATAL_ERROR "Cannot find SSL dynamic libraries")',
+                      'MESSAGE(STATUS "Using static OpenSSL libraries")\n        ADD_CUSTOM_TARGET(copy_openssl_dlls)'
                   )
-              ssl_cmake.write_text(t, encoding='utf-8')
-          os0 = src / 'storage/innobase/include/os0atomic.h'
+              ssl_cmake.write_text(t, encoding="utf-8")
+          os0 = src / "storage/innobase/include/os0atomic.h"
           if os0.is_file():
-              t = os0.read_text(encoding='utf-8')
-              if '_M_ARM64' not in t and 'os_rmb' in t:
-                  t = '#if defined(_M_ARM64)\n#include <intrin.h>\n#endif\n' + t
-                  os0.write_text(t, encoding='utf-8')
-          crc = src / 'storage/innobase/include/ut0crc32.h'
+              t = os0.read_text(encoding="utf-8")
+              if "_ARM64_BARRIER_ISHLD" not in t and "HAVE_WINDOWS_MM_FENCE" in t:
+                  arm_block = (
+                      "#elif defined(_M_ARM64) && defined(_MSC_VER)\n"
+                      "#define HAVE_MEMORY_BARRIER\n"
+                      "#include <intrin.h>\n"
+                      "#define os_rmb __dmb(_ARM64_BARRIER_ISHLD)\n"
+                      "#define os_wmb __dmb(_ARM64_BARRIER_ISHST)\n"
+                      '#define IB_MEMORY_BARRIER_STARTUP_MSG "__dmb() is used for memory barrier"\n'
+                      "#elif defined(HAVE_WINDOWS_MM_FENCE)"
+                  )
+                  t = t.replace("#elif defined(HAVE_WINDOWS_MM_FENCE)", arm_block, 1)
+                  os0.write_text(t, encoding="utf-8")
+          crc = src / "storage/innobase/include/ut0crc32.h"
           if crc.is_file():
-              t = crc.read_text(encoding='utf-8')
-              if '_M_ARM64' not in t and 'nmmintrin.h' in t:
-                  crc.write_text(t.replace('#include <nmmintrin.h>', '#if !defined(_M_ARM64)\n#include <nmmintrin.h>\n#endif'), encoding='utf-8')
-          "@
+              t = crc.read_text(encoding="utf-8")
+              if "_M_ARM64" not in t and "nmmintrin.h" in t:
+                  crc.write_text(t.replace("#include <nmmintrin.h>", "#if !defined(_M_ARM64)\n#include <nmmintrin.h>\n#endif"), encoding="utf-8")
+          '@
+            python -c $mysqlPatch "$src"
+            if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 patch failed" }
             $sslArg = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=""$env:OPENSSL_ARM64_ROOT""" } else { "-DWITH_SSL=system" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
@@ -197,12 +209,12 @@ jobs:
           import sys
           from pathlib import Path
           src = Path(sys.argv[1])
-          gendef = src / "src/tools/msvc_gendef.pl"
-          if gendef.is_file():
-              t = gendef.read_text(encoding="utf-8")
-              t = t.replace("$arch eq 'x86_64'", "($arch eq 'x86_64' || $arch eq 'aarch64')")
-              t = t.replace('$arch eq "x86_64"', '($arch eq "x86_64" || $arch eq "aarch64")')
-              gendef.write_text(t, encoding="utf-8")
+          for gendef in (src / "src/tools/msvc_gendef.pl", src / "src/tools/msvc/gendef.pl"):
+              if gendef.is_file():
+                  t = gendef.read_text(encoding="utf-8")
+                  t = t.replace("$arch eq 'x86_64'", "($arch eq 'x86_64' || $arch eq 'aarch64')")
+                  t = t.replace('$arch eq "x86_64"', '($arch eq "x86_64" || $arch eq "aarch64")')
+                  gendef.write_text(t, encoding="utf-8")
           slock = src / "src/include/storage/s_lock.h"
           if slock.is_file():
               t = slock.read_text(encoding="utf-8")
