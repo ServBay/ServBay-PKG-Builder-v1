@@ -233,10 +233,11 @@ jobs:
                   ssl_conf.write_text(t, encoding='utf-8')
           "@
             $bash = (Get-Command bash.exe -ErrorAction Stop).Source
+            $cfg = if (Test-Path (Join-Path $src "auto\configure")) { "auto/configure" } else { "./configure" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
             cd /d "$src"
-            "$bash" -c "if [ -f auto/configure ]; then CFG=auto/configure; else CFG=./configure; fi; \$CFG --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-stream --with-stream_ssl_module"
+            "$bash" -c "$cfg --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-stream --with-stream_ssl_module"
             if errorlevel 1 exit /b 1
             nmake
           "@
