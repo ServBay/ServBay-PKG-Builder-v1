@@ -178,6 +178,7 @@ build_memcached() {
 
 build_git() {
   cd "${SRC_DIR}"
+  [[ -x ./configure ]] || make configure
   ./configure \
     --prefix="${DEST}" \
     --with-openssl="${OPENSSL_PREFIX}" \
@@ -436,7 +437,7 @@ build_mariadb() {
     -DENABLED_LOCAL_INFILE=1 \
     -DPLUGIN_TOKUDB=NO \
     -DPLUGIN_ROCKSDB=NO \
-    -DWITH_READLINE=NO \
+    -DWITH_READLINE=ON \
     -DWITH_SSL=system \
     -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
     -DWITH_ZSTD=bundled \

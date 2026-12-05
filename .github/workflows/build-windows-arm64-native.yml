@@ -284,6 +284,8 @@ jobs:
             $setupCmd = @"
             call "$env:VCVARSALL" arm64
             set PKG_CONFIG_PATH=$pgDeps\lib\pkgconfig
+            set CMAKE_PREFIX_PATH=$pgDeps
+            set ICU_ROOT=$pgDeps
             set LDFLAGS=crypt32.lib ws2_32.lib
             meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl -Dextra_include_dirs="$extraInc" -Dextra_lib_dirs="$extraLib" -Dzlib=enabled -Dlz4=enabled -Dzstd=enabled -Dicu=enabled
           "@
