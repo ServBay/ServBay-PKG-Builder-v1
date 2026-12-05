@@ -155,6 +155,7 @@ jobs:
               dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils python3.11 python3.11-pip >/dev/null
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r
               source /opt/rh/gcc-toolset-12/enable
+              ln -sfn /opt/servbay/packages /opt/servbay/package
               COMMON=/opt/servbay/packages/common
               OPENSSL_PREFIX="${COMMON}/openssl/3.5"
               export PATH="${COMMON}/bin:${OPENSSL_PREFIX}/bin:${PATH}"

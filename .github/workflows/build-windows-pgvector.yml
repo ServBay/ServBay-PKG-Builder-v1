@@ -147,7 +147,7 @@ jobs:
           dll_sha = next(row["sha256"] for row in audit["files"] if row["path"] == "lib/vector.dll")
           sql_count = sum(1 for row in audit["files"] if row["path"].startswith("share/extension/vector--") and row["path"].endswith(".sql"))
 
-          with tempfile.TemporaryDirectory(prefix="pgvec-smoke-") as td:
+          with tempfile.TemporaryDirectory(prefix="pgvec-smoke-", dir=str(Path.cwd())) as td:
               td_path = Path(td)
               subprocess.run([seven, "x", "-y", f"-o{td_path}", "--", "postgresql-core.7z"], check=True)
               pg_root = td_path / "postgresql" / pg_major
@@ -172,6 +172,8 @@ jobs:
                   for d in sorted(vs_root.glob(f"*/*/VC/Redist/MSVC/*/{crt_arch}/Microsoft.VC*.CRT"), reverse=True):
                       if (d / "vcruntime140.dll").is_file():
                           crt_dirs.append(str(d))
+                          for dll in d.glob("*.dll"):
+                              shutil.copy2(dll, pg_root / "bin" / dll.name)
                           break
               pg_env = dict(os.environ)
               path_parts = [str(pg_root / "bin"), str(pg_root / "lib")] + crt_dirs + [str(Path(sys.executable).parent), "C:\\Windows\\System32", "C:\\Windows"]
