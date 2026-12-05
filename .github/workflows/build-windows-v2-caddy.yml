@@ -89,17 +89,7 @@ jobs:
           if [[ "${TARGET_ARCH}" == "arm64" ]]; then
             python3 runtime-windows/arm64/verify_pe_arm64.py --root stage-bin --arch arm64
           else
-            python3 - <<'PY'
-            import struct
-            from pathlib import Path
-            data = Path("stage-bin/caddy.exe").read_bytes()
-            assert data[:2] == b"MZ", "Not a PE binary"
-            pe_off = struct.unpack_from("<I", data, 0x3C)[0]
-            assert data[pe_off:pe_off+4] == b"PE\0\0", "Invalid PE header"
-            machine = struct.unpack_from("<H", data, pe_off + 4)[0]
-            assert machine == 0x8664, f"Expected AMD64 (0x8664), got {machine:#x}"
-            print("Verified PE32+ x86-64 (0x8664) for stage-bin/caddy.exe")
-            PY
+            python3 -c 'import struct; from pathlib import Path; d=Path("stage-bin/caddy.exe").read_bytes(); assert d[:2]==b"MZ"; off=struct.unpack_from("<I",d,0x3C)[0]; assert d[off:off+4]==b"PE\0\0"; m=struct.unpack_from("<H",d,off+4)[0]; assert m==0x8664, hex(m); print("Verified PE32+ x86-64 (0x8664) for stage-bin/caddy.exe")'
           fi
 
       - name: Pack schema-2 Windows Caddy artifact
