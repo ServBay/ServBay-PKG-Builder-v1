@@ -166,16 +166,58 @@ jobs:
               cd /work/mod-src
               if [[ "${HOST_TYPE}" == "php" ]]; then
                 HOST_PREFIX="/opt/servbay/packages/php/${HOST_SERIES}"
-                mkdir -p /work/staged/php && ln -sfn "${HOST_PREFIX}" "/work/staged/php/${HOST_SERIES}"
-                if [[ "${MOD_NAME}" == "phalcon" && ! -f config.m4 && -f ext/config.m4 ]]; then
-                  cd ext
-                elif [[ "${MOD_NAME}" == "scws" && ! -f config.m4 && -f phpext/config.m4 ]]; then
-                  cd phpext
-                fi
-                if [[ "${MOD_NAME}" == "memcache" && "${HOST_SERIES}" == "8.5" && -f /work/runtime-v2/patch/php8.5/memcache.diff ]]; then
+                mkdir -p /work/staged/php /work/mod-stage && ln -sfn "${HOST_PREFIX}" "/work/staged/php/${HOST_SERIES}"
+                if [[ "${MOD_NAME}" == "phalcon" ]]; then
+                  if [[ "${HOST_SERIES}" =~ ^7\.[2-4]$ && "${MOD_VERSION}" == 4.* ]]; then
+                    mkdir -p /tmp/psr-src /tmp/psr-install
+                    curl -fsSL https://pecl.php.net/get/psr-1.1.0.tgz | tar -xz -C /tmp/psr-src --strip-components=1
+                    (
+                      cd /tmp/psr-src
+                      "${HOST_PREFIX}/bin/phpize"
+                      ./configure --with-php-config="${HOST_PREFIX}/bin/php-config"
+                      make -j"$(nproc)"
+                      make install INSTALL_ROOT=/tmp/psr-install
+                    )
+                    cp /tmp/psr-src/modules/psr.so /work/mod-stage/psr.so
+                    export CPPFLAGS="-I/tmp/psr-install${HOST_PREFIX}/include/php ${CPPFLAGS}"
+                  fi
+                  if [[ "${HOST_SERIES}" =~ ^7\.[0-4]$ && -f build/php7/64bits/config.m4 ]]; then
+                    cd build/php7/64bits
+                  elif [[ -f build/phalcon/config.m4 ]]; then
+                    cd build/phalcon
+                  elif [[ ! -f config.m4 && -f ext/config.m4 ]]; then
+                    cd ext
+                  fi
+                  if [[ -z "${CONFIGURE_ARGS}" ]]; then
+                    CONFIGURE_ARGS="--enable-phalcon"
+                  fi
+                elif [[ "${MOD_NAME}" == "scws" ]]; then
+                  if [[ ! -f config.m4 && -f phpext/config.m4 ]]; then
+                    cd phpext
+                  fi
+                  if [[ -z "${CONFIGURE_ARGS}" ]]; then
+                    CONFIGURE_ARGS="--with-scws=${COMMON}"
+                  fi
+                elif [[ "${MOD_NAME}" == "imap" ]]; then
+                  if [[ -z "${CONFIGURE_ARGS}" ]]; then
+                    CONFIGURE_ARGS="--with-imap=${COMMON}/imap-uw --with-imap-ssl=${OPENSSL_PREFIX}"
+                  fi
+                elif [[ "${MOD_NAME}" == "pdo_sqlsrv" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.5" ]]; then
+                    sed -i "s|zval_ptr_dtor( &dbh->query_stmt_zval );|if (dbh->query_stmt_obj) { OBJ_RELEASE(dbh->query_stmt_obj); dbh->query_stmt_obj = NULL; }|" php_pdo_sqlsrv_int.h
+                    sed -i "s|pdo_error_mode prev_err_mode = dbh->error_mode;|pdo_error_mode prev_err_mode = static_cast<pdo_error_mode>(dbh->error_mode);|" pdo_dbh.cpp
+                  fi
+                  export CXXFLAGS="${CXXFLAGS:-} ${CPPFLAGS} -std=c++17"
+                elif [[ "${MOD_NAME}" == "sqlsrv" ]]; then
+                  export CXXFLAGS="${CXXFLAGS:-} ${CPPFLAGS} -std=c++17"
+                elif [[ "${MOD_NAME}" == "swoole" ]]; then
+                  if [[ "${MOD_VERSION}" == "4.3.6" || "${MOD_VERSION}" == "4.5.11" ]]; then
+                    [[ -f /work/runtime-v2/patch/swoole/swoole-4.3.6.patch ]] && patch -p0 < /work/runtime-v2/patch/swoole/swoole-4.3.6.patch
+                  fi
+                  sed -i "s/sw_usleep(/usleep(/g" src/core/misc.cc 2>/dev/null || true
+                elif [[ "${MOD_NAME}" == "memcache" && "${HOST_SERIES}" == "8.5" && -f /work/runtime-v2/patch/php8.5/memcache.diff ]]; then
                   patch -p0 < /work/runtime-v2/patch/php8.5/memcache.diff
-                fi
-                if [[ "${MOD_NAME}" == "memcached" ]]; then
+                elif [[ "${MOD_NAME}" == "memcached" ]]; then
                   if [[ -f "${COMMON}/lib/libmemcached.so" ]]; then
                     mkdir -p /tmp/mc-lib
                     cp -a "${COMMON}/lib/libmemcached"*.so* /tmp/mc-lib/
@@ -184,7 +226,7 @@ jobs:
                     # Devlib libmemcached.a on x86_64 is non-PIC; build clean PIC static libmemcached-awesome 1.1.4
                     mkdir -p /tmp/mc-src /tmp/mc-pic
                     curl -fsSL https://github.com/awesomized/libmemcached/archive/refs/tags/1.1.4.tar.gz | tar -xz -C /tmp/mc-src --strip-components=1
-                    cmake -S /tmp/mc-src -B /tmp/mc-src/_b -G Ninja -DCMAKE_BUILD_TYPE=Release                       -DCMAKE_INSTALL_PREFIX=/tmp/mc-pic -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_POSITION_INDEPENDENT_CODE=ON                       -DBUILD_SHARED_LIBS=OFF -DENABLE_SASL=OFF -DENABLE_DTRACE=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF
+                    cmake -S /tmp/mc-src -B /tmp/mc-src/_b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/mc-pic -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF -DENABLE_SASL=OFF -DENABLE_DTRACE=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF
                     cmake --build /tmp/mc-src/_b -j"$(nproc)"
                     cmake --install /tmp/mc-src/_b
                     export PKG_CONFIG_PATH="/tmp/mc-pic/lib/pkgconfig:${PKG_CONFIG_PATH}"
@@ -192,6 +234,15 @@ jobs:
                   fi
                 fi
                 "${HOST_PREFIX}/bin/phpize"
+                if [[ "${MOD_NAME}" == "swoole" && -z "${CONFIGURE_ARGS}" ]]; then
+                  HELP_OUT="$(./configure --help 2>&1 || true)"
+                  CONFIGURE_ARGS="--enable-openssl --enable-http2"
+                  for flag in --enable-brotli --enable-swoole-sqlite --enable-swoole-curl --enable-swoole-json; do
+                    if echo "${HELP_OUT}" | grep -q -- "${flag}"; then
+                      CONFIGURE_ARGS="${CONFIGURE_ARGS} ${flag}"
+                    fi
+                  done
+                fi
                 ./configure --with-php-config="${HOST_PREFIX}/bin/php-config" ${CONFIGURE_ARGS}
                 if [[ "${MOD_NAME}" == "memcached" && -f /tmp/mc-lib/libmemcached.so ]]; then
                   sed -i "s|-lmemcachedutil|${COMMON}/lib/libmemcachedutil.so|g; s|-lmemcached|${COMMON}/lib/libmemcached.so|g" Makefile
@@ -201,7 +252,6 @@ jobs:
                 make -j"$(nproc)"
                 EXT_REL="$("${HOST_PREFIX}/bin/php-config" --extension-dir | sed "s|^.*/lib/php/extensions/|lib/php/extensions/|")"
                 echo "${EXT_REL}" > /work/ext_rel.txt
-                mkdir -p /work/mod-stage
                 cp modules/*.so /work/mod-stage/
                 for f in /work/mod-stage/*.so; do
                   strip --strip-unneeded "$f" || true
@@ -212,22 +262,56 @@ jobs:
                 export PATH="${HOST_PREFIX}/bin:${PATH}"
                 export SCWS_HOME="${COMMON}"
                 if [[ "${MOD_NAME}" == "postgis" ]]; then
-                  ./configure --prefix="${HOST_PREFIX}" --with-pgconfig="${HOST_PREFIX}/bin/pg_config" ${CONFIGURE_ARGS}
-                  make -j"$(nproc)"
+                  [[ -f /work/runtime-v2/patch/pgsql/postgis-limits-h.patch ]] && patch -p1 < /work/runtime-v2/patch/pgsql/postgis-limits-h.patch
+                  export CFLAGS="${CFLAGS:-} -I${COMMON}/include/libxml2 -I${COMMON}/include"
+                  export CXXFLAGS="${CXXFLAGS:-} -std=c++17 -I${COMMON}/include/libxml2 -I${COMMON}/include"
+                  export LDFLAGS="${LDFLAGS} -lxml2 -lz -lpthread -licui18n -licuuc -licudata -lm"
+                  SFCGAL_ARG=""
+                  if [[ -x "${COMMON}/bin/sfcgal-config" ]]; then
+                    SFCGAL_ARG="--with-sfcgal=${COMMON}/bin/sfcgal-config"
+                  fi
+                  ./configure --prefix="${HOST_PREFIX}" --bindir="${HOST_PREFIX}/bin" --datarootdir="${HOST_PREFIX}/share"                     --with-pgconfig="${HOST_PREFIX}/bin/pg_config" --disable-nls --with-protobufdir="${COMMON}"                     --without-raster --without-topology ${SFCGAL_ARG} ${CONFIGURE_ARGS}
+                  make -j1
                   make install DESTDIR=/work/pg-dest
                 elif [[ "${MOD_NAME}" == "pgrouting" ]]; then
-                  cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPOSTGRESQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config" -DCMAKE_PREFIX_PATH="${COMMON}" ${CONFIGURE_ARGS}
+                  cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release                     -DPOSTGRESQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config"                     -DBoost_INCLUDE_DIR="${COMMON}/include"                     -DCMAKE_PREFIX_PATH="${COMMON}" ${CONFIGURE_ARGS}
                   cmake --build _build -j"$(nproc)"
                   DESTDIR=/work/pg-dest cmake --install _build
+                elif [[ "${MOD_NAME}" == "pg_jieba" ]]; then
+                  python3.11 - <<PJE
+import hashlib, json, os, subprocess
+from pathlib import Path
+pin = json.loads(Path("/work/runtime-v2/config/modules.json").read_text())["recipes"]["pg_jieba"]["source_pins"][os.environ["MOD_VERSION"]]
+def fetch_unpack(url, sha, dest):
+    arc = Path("/tmp") / (dest.name + ".tar.gz")
+    subprocess.run(["curl", "-fsSL", url, "-o", str(arc)], check=True)
+    actual = hashlib.sha256(arc.read_bytes()).hexdigest()
+    if actual != sha:
+        raise RuntimeError(f"SHA mismatch for {url}: {actual} != {sha}")
+    dest.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-xzf", str(arc), "--strip-components=1", "-C", str(dest)], check=True)
+fetch_unpack(pin["component"]["url"], pin["component"]["sha256"], Path("libjieba"))
+if "limonp" in pin["component"]:
+    fetch_unpack(pin["component"]["limonp"]["url"], pin["component"]["limonp"]["sha256"], Path("libjieba/deps/limonp"))
+PJE
+                  cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release                     -DCMAKE_PREFIX_PATH="${HOST_PREFIX};${COMMON}"                     -DPostgreSQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config"                     -DPostgreSQL_EXECUTABLE="${HOST_PREFIX}/bin/postgres"
+                  cmake --build _build -j"$(nproc)"
+                  DESTDIR=/work/pg-dest cmake --install _build
+                  if [[ "${MOD_VERSION}" == "2.0.1.1" && -f /work/runtime-v2/patch/pgsql/pg_jieba--1.1.0--1.1.1.sql ]]; then
+                    install -m 644 /work/runtime-v2/patch/pgsql/pg_jieba--1.1.0--1.1.1.sql "/work/pg-dest${HOST_PREFIX}/share/extension/"
+                  fi
                 else
-                  make -j"$(nproc)" PG_CONFIG="${HOST_PREFIX}/bin/pg_config" ${CONFIGURE_ARGS}
-                  make install PG_CONFIG="${HOST_PREFIX}/bin/pg_config" DESTDIR=/work/pg-dest
+                  make -j"$(nproc)" PG_CONFIG="${HOST_PREFIX}/bin/pg_config" SCWS_HOME="${COMMON}" ${CONFIGURE_ARGS}
+                  make install PG_CONFIG="${HOST_PREFIX}/bin/pg_config" SCWS_HOME="${COMMON}" DESTDIR=/work/pg-dest
                 fi
                 mkdir -p /work/mod-stage
                 cp -a "/work/pg-dest${HOST_PREFIX}/." /work/mod-stage/
-                find /work/mod-stage -type f -name "*.so*" | while read -r f; do
-                  strip --strip-unneeded "$f" || true
-                  patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../../../common/lib:\$ORIGIN/../../../common/openssl/3.5/lib" "$f"
+                find /work/mod-stage -type f | while read -r f; do
+                  if head -c 4 "$f" 2>/dev/null | grep -q $'ELF'; then
+                    strip --strip-unneeded "$f" || true
+                    rel="$(python3.11 -c "import os,sys; print(os.path.relpath(\"/opt/servbay/packages/common\", os.path.dirname(sys.argv[1])))" "/opt/servbay/packages/postgresql/${HOST_SERIES}/${f#/work/mod-stage/}")"
+                    patchelf --set-rpath "\$ORIGIN:\$ORIGIN/${rel}/lib:\$ORIGIN/${rel}/openssl/3.5/lib" "$f" || true
+                  fi
                 done
               fi
             '
@@ -291,13 +375,32 @@ jobs:
               }
               ext_dir = Path("ext_rel.txt").read_text(encoding="utf-8").strip()
               directive = "zend_extension" if mod_name == "xdebug" else "extension"
-              so_name = next(p.name for p in sorted(Path("mod-stage").glob("*.so")))
+              so_files = sorted(Path("mod-stage").glob("*.so"), key=lambda p: (p.stem != "psr", p.name))
+              if not so_files:
+                  raise RuntimeError("No .so produced in mod-stage")
+              provides = [p.stem for p in so_files]
+              ini_lines = "".join(f"{directive}={p.name}\n" for p in so_files)
               configs = [{"scope": "config", "install_path": f"conf.d/{mod_name}.ini",
-                          "mode": "0644", "content": f"{directive}={so_name}\n"}]
+                          "mode": "0644", "content": ini_lines}]
+              # Smoke-load every built .so against the exact target PHP binary
+              smoke_cmd = [str(php_bin), "-n", "-d", "display_errors=stderr"]
+              for p in so_files:
+                  smoke_cmd.extend(["-d", f"{directive}={p.resolve()}"])
+              smoke_cmd.extend(["-r", "echo implode(',', get_loaded_extensions());"])
+              smoke = subprocess.run(smoke_cmd, check=True, capture_output=True, text=True, timeout=30)
+              if smoke.stderr.strip():
+                  raise RuntimeError("PHP extension smoke test stderr: " + smoke.stderr)
+              loaded_lower = {x.strip().lower() for x in smoke.stdout.split(",")}
+              for prov in provides:
+                  if prov.lower() not in loaded_lower:
+                      raise RuntimeError(f"Extension {prov} failed to load; loaded={smoke.stdout}")
           else:
               abi = {"major": int(series)}
               ext_dir = None
               configs = []
+              provides = sorted({p.stem for p in Path("mod-stage").rglob("*.control")})
+              if not provides:
+                  provides = [mod_name]
 
           host = {
               "type": host_type,
@@ -335,7 +438,7 @@ jobs:
               "host": {"type": host_type, "series": series, "abi": abi},
           }
           manifest = module_manifest.create_manifest(
-              host, Path("mod-stage"), configs, [mod_name], [],
+              host, Path("mod-stage"), configs, provides, [],
               arch=arch, minimum_os="2.28", base=base,
               source_name=mod_name, extension_dir=ext_dir, os_name="linux",
           )
