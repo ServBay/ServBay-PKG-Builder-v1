@@ -152,7 +152,7 @@ jobs:
               set -euo pipefail
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
-              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch flex bison python3.11 python3.11-pip >/dev/null
+              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch flex bison perl-version perl-Data-Dumper pam-devel krb5-devel python3.11 python3.11-pip >/dev/null
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r
               source /opt/rh/gcc-toolset-12/enable
               ln -sfn /opt/servbay/packages /opt/servbay/package
@@ -199,6 +199,10 @@ jobs:
                     CONFIGURE_ARGS="--with-scws=${COMMON}"
                   fi
                 elif [[ "${MOD_NAME}" == "imap" ]]; then
+                  export ac_cv_utf8_mime2text=new
+                  export ac_cv_u8t_decompose=yes
+                  export CFLAGS="${CFLAGS:-} -I${COMMON}/imap-uw/include -Wno-incompatible-pointer-types"
+                  export LDFLAGS="${LDFLAGS} -L${COMMON}/imap-uw/lib"
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
                     CONFIGURE_ARGS="--with-imap=${COMMON}/imap-uw --with-imap-ssl=${OPENSSL_PREFIX}"
                   fi
@@ -279,7 +283,7 @@ jobs:
                   DESTDIR=/work/pg-dest cmake --install _build
                 elif [[ "${MOD_NAME}" == "pg_jieba" ]]; then
                   python3.11 -c "import hashlib,json,os,subprocess,pathlib; pin=json.loads(pathlib.Path(\"/work/runtime-v2/config/modules.json\").read_text())[\"recipes\"][\"pg_jieba\"][\"source_pins\"][os.environ[\"MOD_VERSION\"]]; f=lambda u,s,d:(pathlib.Path(d).mkdir(parents=True,exist_ok=True), subprocess.run([\"curl\",\"-fsSL\",u,\"-o\",\"/tmp/pje.tgz\"],check=True), (_ for _ in ()).throw(RuntimeError(\"sha mismatch\")) if hashlib.sha256(pathlib.Path(\"/tmp/pje.tgz\").read_bytes()).hexdigest()!=s else None, subprocess.run([\"tar\",\"-xzf\",\"/tmp/pje.tgz\",\"--strip-components=1\",\"-C\",d],check=True)); f(pin[\"component\"][\"url\"],pin[\"component\"][\"sha256\"],\"libjieba\"); f(pin[\"component\"][\"limonp\"][\"url\"],pin[\"component\"][\"limonp\"][\"sha256\"],\"libjieba/deps/limonp\") if \"limonp\" in pin[\"component\"] else None"
-                  cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release                     -DCMAKE_PREFIX_PATH="${HOST_PREFIX};${COMMON}"                     -DPostgreSQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config"                     -DPostgreSQL_EXECUTABLE="${HOST_PREFIX}/bin/postgres"
+                  cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release                     -DCMAKE_CXX_FLAGS="-include libintl.h" -DCMAKE_PREFIX_PATH="${HOST_PREFIX};${COMMON}"                     -DPostgreSQL_PG_CONFIG="${HOST_PREFIX}/bin/pg_config"                     -DPostgreSQL_EXECUTABLE="${HOST_PREFIX}/bin/postgres"
                   cmake --build _build -j"$(nproc)"
                   DESTDIR=/work/pg-dest cmake --install _build
                   if [[ "${MOD_VERSION}" == "2.0.1.1" && -f /work/runtime-v2/patch/pgsql/pg_jieba--1.1.0--1.1.1.sql ]]; then
