@@ -388,6 +388,7 @@ build_mysql() {
       -DWITH_LZ4=system \
       -DWITH_ICU=system \
       -DWITH_PROTOBUF=bundled \
+      -DCMAKE_EXE_LINKER_FLAGS="-L${COMMON}/lib -ltinfow" \
       -DWITH_UNIT_TESTS=OFF \
       -DINSTALL_MYSQLTESTDIR=""
     cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
