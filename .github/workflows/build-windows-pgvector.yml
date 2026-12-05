@@ -165,20 +165,22 @@ jobs:
                   s.bind(("127.0.0.1", 0))
                   port = s.getsockname()[1]
 
-              subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], check=True)
-              subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "-t", "60", "start"], check=True)
+              pg_env = dict(os.environ)
+              pg_env["PATH"] = f"{pg_root / 'bin'};{pg_root / 'lib'};C:\\Windows\\System32;C:\\Windows"
+              subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], check=True, env=pg_env)
+              subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "-t", "60", "start"], check=True, env=pg_env)
               try:
                   psql = [str(pg_root / "bin/psql.exe"), "-X", "-A", "-t", "-w", "-h", "127.0.0.1", "-p", str(port), "-U", "servbay_probe", "-d", "postgres", "-v", "ON_ERROR_STOP=1"]
-                  r1 = subprocess.run(psql + ["-c", "CREATE EXTENSION vector; SELECT ('[1,2,3]'::vector <-> '[4,5,6]'::vector)^2;"], capture_output=True, text=True)
+                  r1 = subprocess.run(psql + ["-c", "CREATE EXTENSION vector; SELECT ('[1,2,3]'::vector <-> '[4,5,6]'::vector)^2;"], capture_output=True, text=True, env=pg_env)
                   create_rc = r1.returncode
                   if create_rc != 0:
                       raise RuntimeError(f"CREATE EXTENSION vector failed: {r1.stdout}\n{r1.stderr}")
                   lines = [ln.strip() for ln in r1.stdout.splitlines() if ln.strip()]
                   dist_sq = float(lines[-1])
-                  r2 = subprocess.run(psql + ["-c", "DROP EXTENSION vector; CREATE EXTENSION vector;"], capture_output=True, text=True)
+                  r2 = subprocess.run(psql + ["-c", "DROP EXTENSION vector; CREATE EXTENSION vector;"], capture_output=True, text=True, env=pg_env)
                   drop_rc = r2.returncode
               finally:
-                  r_stop = subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-w", "-t", "60", "-m", "fast", "stop"], capture_output=True, text=True)
+                  r_stop = subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-w", "-t", "60", "-m", "fast", "stop"], capture_output=True, text=True, env=pg_env)
                   stop_rc = r_stop.returncode
 
               proc_arch_env = os.environ.get("PROCESSOR_ARCHITECTURE", "").upper()

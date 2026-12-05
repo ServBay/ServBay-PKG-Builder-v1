@@ -143,7 +143,7 @@ jobs:
             -e MOD_NAME="${MOD_NAME}" \
             -e MOD_VERSION="${MOD_VERSION}" \
             -e CONFIGURE_ARGS="${CONFIGURE_ARGS}" \
-            -v "${SERVBAY_BASE_FULL_PATH}:/opt/servbay:ro" \
+            -v "${SERVBAY_BASE_FULL_PATH}/packages/common:/opt/servbay/packages/common:ro" \
             -v "${PWD}/host-root/${HOST_TYPE}/${HOST_SERIES}:/opt/servbay/packages/${HOST_TYPE}/${HOST_SERIES}:ro" \
             -v "${PWD}:/work" \
             -w /work \
