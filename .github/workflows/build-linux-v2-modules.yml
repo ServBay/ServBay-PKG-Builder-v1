@@ -152,7 +152,7 @@ jobs:
               set -euo pipefail
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
-              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch python3.11 python3.11-pip >/dev/null
+              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch flex bison python3.11 python3.11-pip >/dev/null
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r
               source /opt/rh/gcc-toolset-12/enable
               ln -sfn /opt/servbay/packages /opt/servbay/package

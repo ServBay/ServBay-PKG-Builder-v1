@@ -183,6 +183,16 @@ try {
         [IO.File]::Copy((Join-Path $sourceRoot ('src\' + $name)),
             (Join-Path $install ('include\server\extension\vector\' + $name)))
     }
+    if (Test-Path -LiteralPath (Join-Path $core.FullName 'share\postgresql\extension') -PathType Container) {
+        foreach ($relative in 'lib\postgresql', 'share\postgresql\extension') {
+            New-Item -ItemType Directory -Path (Join-Path $install $relative) -Force | Out-Null
+        }
+        [IO.File]::Copy($vectorDll, (Join-Path $install 'lib\postgresql\vector.dll'))
+        [IO.File]::Copy($control, (Join-Path $install 'share\postgresql\extension\vector.control'))
+        foreach ($sqlFile in $sqlFiles) {
+            [IO.File]::Copy($sqlFile.FullName, (Join-Path $install ('share\postgresql\extension\' + $sqlFile.Name)))
+        }
+    }
 
     $files = Get-ChildItem -LiteralPath $install -Recurse -File | ForEach-Object {
         [ordered]@{
