@@ -251,6 +251,9 @@ jobs:
               Copy-Item "$pgDeps\lib\libzstd_a.lib" "$pgDeps\lib\libzstd.lib" -Force
               Copy-Item "$pgDeps\lib\libzstd_a.lib" "$pgDeps\lib\zstd.lib" -Force
             }
+            Get-ChildItem -Path "$pgDeps\lib\cmake" -Recurse -Filter "zstdConfig.cmake" -ErrorAction SilentlyContinue | ForEach-Object {
+              Add-Content -Path $_.FullName -Encoding ascii -Value "`nif(TARGET zstd::libzstd_static AND NOT TARGET zstd::libzstd_shared)`n  add_library(zstd::libzstd_shared INTERFACE IMPORTED)`n  target_link_libraries(zstd::libzstd_shared INTERFACE zstd::libzstd_static)`nendif()`n"
+            }
             # Build static lz4 1.10.0 ARM64 (~5s with CMake + Ninja)
             $lz4Tar = Join-Path $PWD "work\lz4-1.10.0.tar.gz"
             $lz4Src = Join-Path $PWD "work\lz4-src"
