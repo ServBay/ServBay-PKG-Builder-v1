@@ -93,7 +93,13 @@ for dirpath, _, names in os.walk(str(scan_root)):
             cands.append(rel_origin(p.parent, common_lib))
             cands.append(rel_origin(p.parent, openssl_lib))
             ordered = list(dict.fromkeys(cands))
-            subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], check=True)
+            r = subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], stderr=subprocess.PIPE, universal_newlines=True)
+            if r.returncode != 0:
+                if "SHT_NOTE" in (r.stderr or ""):
+                    subprocess.run(["objcopy", "--remove-section=.note.gnu.property", str(p)], stderr=subprocess.DEVNULL)
+                    subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], check=True)
+                else:
+                    raise subprocess.CalledProcessError(r.returncode, r.args, stderr=r.stderr)
             count += 1
         if not (mode & 0o200):
             os.chmod(str(p), mode)
