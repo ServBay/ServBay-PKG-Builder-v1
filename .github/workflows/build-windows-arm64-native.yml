@@ -184,8 +184,11 @@ jobs:
           crc = src / "storage/innobase/include/ut0crc32.h"
           if crc.is_file():
               t = crc.read_text(encoding="utf-8")
-              if "_M_ARM64" not in t and "nmmintrin.h" in t:
-                  crc.write_text(t.replace("#include <nmmintrin.h>", "#if !defined(_M_ARM64)\n#include <nmmintrin.h>\n#endif"), encoding="utf-8")
+              if "_M_ARM64" not in t and "|| defined(_WIN32)" in t:
+                  crc.write_text(
+                      t.replace("|| defined(_WIN32)", "|| (defined(_WIN32) && !defined(_M_ARM64))"),
+                      encoding="utf-8",
+                  )
           '@
             python -c $mysqlPatch "$src"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 patch failed" }

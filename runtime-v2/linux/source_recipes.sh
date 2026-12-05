@@ -381,17 +381,26 @@ build_mysql() {
     unset CPPFLAGS LDFLAGS LD_LIBRARY_PATH
     export CFLAGS="-O2 -fPIC"
     export CXXFLAGS="-O2 -fPIC"
+    # Isolate ncurses headers into a dedicated directory so ${COMMON}/include
+    # (which contains Devlib absl::lts_20240116 / protobuf) never shadows
+    # MySQL's bundled abseil (lts_20230802) and protobuf headers.
+    local curses_inc="${SRC_DIR}/_curses_inc"
+    rm -rf "${curses_inc}" && mkdir -p "${curses_inc}"
+    for h in "${COMMON}"/include/*curses*.h "${COMMON}"/include/term*.h "${COMMON}"/include/unctrl.h              "${COMMON}"/include/eti.h "${COMMON}"/include/form.h "${COMMON}"/include/menu.h              "${COMMON}"/include/panel.h "${COMMON}"/include/ncursesw; do
+      [[ -e "${h}" ]] && ln -s "${h}" "${curses_inc}/$(basename "${h}")"
+    done
     cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="${DEST}" \
-      -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
+      -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX}" \
       -DWITH_SSL="${OPENSSL_PREFIX}" \
-      -DWITH_ZLIB=system \
-      -DWITH_ZSTD=system \
-      -DWITH_LZ4=system \
-      -DWITH_ICU=system \
+      -DWITH_ZLIB=bundled \
+      -DWITH_ZSTD=bundled \
+      -DWITH_LZ4=bundled \
+      -DWITH_ICU=bundled \
       -DWITH_PROTOBUF=bundled \
       -DCURSES_LIBRARY="${COMMON}/lib/libtinfow.so" \
+      -DCURSES_INCLUDE_PATH="${curses_inc}" \
       -DWITH_UNIT_TESTS=OFF \
       -DINSTALL_MYSQLTESTDIR=""
     cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
