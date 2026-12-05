@@ -206,8 +206,8 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
-            if (Test-Path "$pgDeps\bin\icu*.dll") {
-              Copy-Item "$pgDeps\bin\icu*.dll" "$inst\bin\" -Force
+            if (Test-Path "$pgDeps\bin\*.dll") {
+              Copy-Item "$pgDeps\bin\*.dll" "$inst\bin\" -Force
             }
             & "$inst\bin\initdb.exe" --version
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 initdb.exe smoke test failed" }
@@ -260,7 +260,7 @@ jobs:
             & tar.exe -xzf $lz4Tar -C $lz4Src --strip-components=1
             $lz4Cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$lz4Src\build\cmake" -B "$lz4Bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$pgDeps" -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DLZ4_BUILD_CLI=OFF -DLZ4_BUILD_LEGACY_LZ4C=OFF || exit /b 1
+            cmake -S "$lz4Src\build\cmake" -B "$lz4Bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$pgDeps" -DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=ON -DLZ4_BUILD_CLI=OFF -DLZ4_BUILD_LEGACY_LZ4C=OFF || exit /b 1
             cmake --build "$lz4Bld" || exit /b 1
             cmake --install "$lz4Bld" || exit /b 1
           "@
