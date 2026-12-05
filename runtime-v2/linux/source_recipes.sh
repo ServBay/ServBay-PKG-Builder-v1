@@ -328,11 +328,19 @@ build_php() {
   if [[ -x "${prep_dir}/tmp/php-tools/freetype-config" ]]; then
     extra_env+=( "FREETYPE2_CONFIG=${prep_dir}/tmp/php-tools/freetype-config" )
   fi
+  local php_cxxflags="${CXXFLAGS}"
+  case "${series}" in
+    7.*) php_cxxflags="${CXXFLAGS} -std=c++17" ;;
+  esac
   env "${extra_env[@]}" \
-    LIBS="-ltinfo ${LIBS:-}" \
+    CXXFLAGS="${php_cxxflags}" \
+    LIBS="-ltinfo -lsharpyuv ${LIBS:-}" \
     LIBZIP_CFLAGS="-I${COMMON}/include" \
     LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
     ./configure "${cfg_args[@]}"
+  if [[ "${series}" == 7.* ]]; then
+    sed -i 's/-std=c++11/-std=c++17/g' Makefile
+  fi
   make -j"${JOBS}"
   make install
 }
@@ -355,7 +363,7 @@ build_mariadb() {
 
 build_mysql() {
   (
-    unset CPPFLAGS
+    unset CPPFLAGS LDFLAGS LD_LIBRARY_PATH
     export CFLAGS="-O2 -fPIC"
     export CXXFLAGS="-O2 -fPIC"
     cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
@@ -367,6 +375,7 @@ build_mysql() {
       -DWITH_ZSTD=system \
       -DWITH_LZ4=system \
       -DWITH_ICU=system \
+      -DWITH_PROTOBUF=bundled \
       -DWITH_UNIT_TESTS=OFF \
       -DINSTALL_MYSQLTESTDIR=""
     cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
