@@ -309,6 +309,10 @@ build_php() {
         "--enable-zip"
         "--with-libzip=${COMMON}"
       )
+      if [[ "${series}" == "7.0" ]]; then
+        cfg_args+=( "--with-onig=${COMMON}" )
+        sed -i 's/rc->options != options || rc->enc != enc || rc->syntax != syntax/onig_get_options(rc) != options || onig_get_encoding(rc) != enc || onig_get_syntax(rc) != syntax/' ext/mbstring/php_mbregex.c
+      fi
       [[ "${series}" == "7.2" || "${series}" == "7.3" ]] && cfg_args+=( "--with-sodium=${COMMON}" )
       [[ "${series}" == "7.3" ]] && cfg_args+=( "--without-pcre-jit" )
       ;;
@@ -387,7 +391,7 @@ build_mysql() {
       -DWITH_LZ4=system \
       -DWITH_ICU=system \
       -DWITH_PROTOBUF=bundled \
-      -DCURSES_LIBRARY="${COMMON}/lib/libncurses.so;${COMMON}/lib/libtinfow.so" \
+      -DCURSES_LIBRARY="${COMMON}/lib/libtinfow.so" \
       -DWITH_UNIT_TESTS=OFF \
       -DINSTALL_MYSQLTESTDIR=""
     cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
