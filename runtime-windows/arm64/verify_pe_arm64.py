@@ -67,6 +67,10 @@ CROSS_TARGET_SHIM_PARTS = (
     "/usr/bin/",
     "/usr/lib/",
     "/usr/libexec/",
+    "/Microsoft.NETCore.App.Host.win-x64/",
+    "/Microsoft.NETCore.App.Host.win-x86/",
+    "/Containers/containerize/",
+    "/Microsoft.DiaSymReader.Native.amd64.dll",
 )
 
 
