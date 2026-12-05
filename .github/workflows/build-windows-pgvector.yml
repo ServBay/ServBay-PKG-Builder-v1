@@ -165,8 +165,18 @@ jobs:
                   s.bind(("127.0.0.1", 0))
                   port = s.getsockname()[1]
 
+              crt_dirs = []
+              vs_root = Path("C:/Program Files/Microsoft Visual Studio")
+              if vs_root.is_dir():
+                  crt_arch = "arm64" if arch == "arm64" else "x64"
+                  for d in sorted(vs_root.glob(f"*/*/VC/Redist/MSVC/*/{crt_arch}/Microsoft.VC*.CRT"), reverse=True):
+                      if (d / "vcruntime140.dll").is_file():
+                          crt_dirs.append(str(d))
+                          break
               pg_env = dict(os.environ)
-              pg_env["PATH"] = f"{pg_root / 'bin'};{pg_root / 'lib'};{Path(sys.executable).parent};C:\\Windows\\System32;C:\\Windows"
+              path_parts = [str(pg_root / "bin"), str(pg_root / "lib")] + crt_dirs + [str(Path(sys.executable).parent), "C:\\Windows\\System32", "C:\\Windows"]
+              pg_env["PATH"] = ";".join(path_parts)
+              print("pg_env PATH:", pg_env["PATH"], flush=True)
               subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], check=True, env=pg_env)
               subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "-t", "60", "start"], check=True, env=pg_env)
               try:

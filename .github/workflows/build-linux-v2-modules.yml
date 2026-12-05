@@ -175,9 +175,11 @@ jobs:
                 ./configure --with-php-config="${HOST_PREFIX}/bin/php-config" ${CONFIGURE_ARGS}
                 make -j"$(nproc)"
                 EXT_REL="$("${HOST_PREFIX}/bin/php-config" --extension-dir | sed "s|^.*/lib/php/extensions/|lib/php/extensions/|")"
-                mkdir -p "/work/mod-stage/${EXT_REL}"
-                cp modules/*.so "/work/mod-stage/${EXT_REL}/"
-                for f in "/work/mod-stage/${EXT_REL}"/*.so; do
+                printf '%s
+' "${EXT_REL}" > /work/ext_rel.txt
+                mkdir -p /work/mod-stage
+                cp modules/*.so /work/mod-stage/
+                for f in /work/mod-stage/*.so; do
                   strip --strip-unneeded "$f" || true
                   patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../../../../../common/lib:\$ORIGIN/../../../../../common/openssl/3.5/lib" "$f"
                 done
@@ -263,10 +265,9 @@ jobs:
                   "zts": field("Thread Safety") == "enabled",
                   "debug": field("Debug Build") == "yes",
               }
-              ext_dirs = list((Path("mod-stage/lib/php/extensions")).glob("*"))
-              ext_dir = ext_dirs[0].relative_to("mod-stage").as_posix()
+              ext_dir = Path("ext_rel.txt").read_text(encoding="utf-8").strip()
               directive = "zend_extension" if mod_name == "xdebug" else "extension"
-              so_name = next(p.name for p in ext_dirs[0].glob("*.so"))
+              so_name = next(p.name for p in sorted(Path("mod-stage").glob("*.so")))
               configs = [{"scope": "config", "install_path": f"conf.d/{mod_name}.ini",
                           "mode": "0644", "content": f"{directive}={so_name}\n"}]
           else:
