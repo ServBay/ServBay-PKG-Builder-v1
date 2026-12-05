@@ -235,8 +235,8 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
     "mongotools": PrebuiltSpec(
         name="mongotools",
         url_templates=_arch_map(
-            "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-rhel80-x86_64-{version}.tgz",
-            "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-rhel82-aarch64-{version}.tgz",
+            "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-rhel88-x86_64-{version}.tgz",
+            "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-rhel88-aarch64-{version}.tgz",
         ),
         archive_kind="tar",
         stage_mode="strip1_tree",
@@ -435,7 +435,9 @@ def main():
         else:
             filename = Path(url.split("?", 1)[0]).name or f"{args.name}-{args.version}"
             archive_path = Path(tmp) / filename
-            urllib.request.urlretrieve(url, archive_path)
+            req = urllib.request.Request(url, headers={"User-Agent": "curl/8.7.1"})
+            with urllib.request.urlopen(req, timeout=180) as resp, archive_path.open("wb") as out:
+                shutil.copyfileobj(resp, out, length=1 << 20)
         result = stage_prebuilt_archive(
             name=args.name,
             version=args.version,

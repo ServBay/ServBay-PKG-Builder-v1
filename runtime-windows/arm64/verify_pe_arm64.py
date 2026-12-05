@@ -62,6 +62,11 @@ CROSS_TARGET_SHIM_PARTS = (
     "/DotnetTools/",
     "/Extensions/dump/DumpMinitool.x86.exe",
     "/pip/_vendor/distlib/",
+    "/jansi-native/Windows/x86/",
+    "/jansi-native/Windows/x86_64/",
+    "/usr/bin/",
+    "/usr/lib/",
+    "/usr/libexec/",
 )
 
 
