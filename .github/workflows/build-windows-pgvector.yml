@@ -101,6 +101,7 @@ jobs:
           & .\runtime-windows\build_pgvector_v2.ps1 -Arch $env:TARGET_ARCH -SourceArchive .\pgvector.tar.gz -CoreArchive .\postgresql-core.7z -OutputDir .\pgvector-build -ExpectedSourceSha256 $env:PGVECTOR_SHA256 -ExpectedCoreArchiveSha256 $env:POSTGRESQL_CORE_SHA256 -SourceVersion $env:PGVECTOR_VERSION -PostgresqlMajor $env:POSTGRESQL_MAJOR -SevenZip $env:SEVEN_ZIP
           if ($LASTEXITCODE -ne 0) { throw "pgvector build producer failed" }
       - name: Write exact module binding, run native smoke test, and finalize schema-2 package
+        id: finalize
         shell: python
         run: |
           import json, os, shutil, socket, subprocess, sys, tempfile
@@ -257,9 +258,17 @@ jobs:
               "--output-dir", "pgvector-final",
               "--seven-zip", seven,
           ], check=True)
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("pm", Path("runtime/ci/package_meta.py"))
+          pm = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(pm)
+          art_name = pm.artifact_name(identity)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"artifact_name={art_name}\n")
+          print("artifact_name:", art_name, flush=True)
       - uses: actions/upload-artifact@v4
         with:
-          name: pkg2-windows-${{ env.CANONICAL_ARCH }}-postgresql-extension-vector-${{ env.PGVECTOR_VERSION }}-pgsql${{ env.POSTGRESQL_MAJOR }}
+          name: ${{ steps.finalize.outputs.artifact_name }}
           if-no-files-found: error
           path: pgvector-final/**
           retention-days: 14
