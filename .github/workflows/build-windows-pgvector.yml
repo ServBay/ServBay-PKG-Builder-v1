@@ -183,6 +183,7 @@ jobs:
               for probe_bin in ("pg_config.exe", "postgres.exe", "initdb.exe"):
                   pr = subprocess.run([str(pg_root / "bin" / probe_bin), "--version"], capture_output=True, text=True, env=pg_env)
                   print(f"probe {probe_bin}: rc={pr.returncode} hex={pr.returncode & 0xffffffff:#x} out={pr.stdout.strip()!r} err={pr.stderr.strip()!r}", flush=True)
+              subprocess.run(["icacls", str(td_path), "/grant", "*S-1-1-0:(OI)(CI)F", "/T", "/Q"], check=True)
               init_r = subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], capture_output=True, text=True, env=pg_env)
               print(f"initdb rc={init_r.returncode} hex={init_r.returncode & 0xffffffff:#x}", flush=True)
               if init_r.stdout: print("initdb stdout:", init_r.stdout, flush=True)

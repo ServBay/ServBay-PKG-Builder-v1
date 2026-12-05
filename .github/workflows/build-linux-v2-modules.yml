@@ -152,7 +152,7 @@ jobs:
               set -euo pipefail
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
-              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils python3.11 python3.11-pip >/dev/null
+              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch python3.11 python3.11-pip >/dev/null
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r
               source /opt/rh/gcc-toolset-12/enable
               ln -sfn /opt/servbay/packages /opt/servbay/package
@@ -172,8 +172,29 @@ jobs:
                 elif [[ "${MOD_NAME}" == "scws" && ! -f config.m4 && -f phpext/config.m4 ]]; then
                   cd phpext
                 fi
+                if [[ "${MOD_NAME}" == "memcache" && "${HOST_SERIES}" == "8.5" && -f /work/runtime-v2/patch/php8.5/memcache.diff ]]; then
+                  patch -p0 < /work/runtime-v2/patch/php8.5/memcache.diff
+                fi
+                if [[ "${MOD_NAME}" == "memcached" ]]; then
+                  if [[ -f "${COMMON}/lib/libmemcached.so" ]]; then
+                    mkdir -p /tmp/mc-lib
+                    cp -a "${COMMON}/lib/libmemcached"*.so* /tmp/mc-lib/
+                    export LDFLAGS="-L/tmp/mc-lib ${LDFLAGS}"
+                  else
+                    # Devlib libmemcached.a on x86_64 is non-PIC; build clean PIC static libmemcached-awesome 1.1.4
+                    mkdir -p /tmp/mc-src /tmp/mc-pic
+                    curl -fsSL https://github.com/awesomized/libmemcached/archive/refs/tags/1.1.4.tar.gz | tar -xz -C /tmp/mc-src --strip-components=1
+                    cmake -S /tmp/mc-src -B /tmp/mc-src/_b -G Ninja -DCMAKE_BUILD_TYPE=Release                       -DCMAKE_INSTALL_PREFIX=/tmp/mc-pic -DCMAKE_POSITION_INDEPENDENT_CODE=ON                       -DBUILD_SHARED_LIBS=OFF -DENABLE_SASL=OFF -DENABLE_DTRACE=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF
+                    cmake --build /tmp/mc-src/_b -j"$(nproc)"
+                    cmake --install /tmp/mc-src/_b
+                    CONFIGURE_ARGS="--enable-memcached --with-libmemcached-dir=/tmp/mc-pic --with-zlib-dir=${COMMON} --disable-memcached-sasl"
+                  fi
+                fi
                 "${HOST_PREFIX}/bin/phpize"
                 ./configure --with-php-config="${HOST_PREFIX}/bin/php-config" ${CONFIGURE_ARGS}
+                if [[ "${MOD_NAME}" == "memcached" && -f /tmp/mc-lib/libmemcached.so ]]; then
+                  sed -i "s|-lmemcachedutil|${COMMON}/lib/libmemcachedutil.so|g; s|-lmemcached|${COMMON}/lib/libmemcached.so|g" Makefile
+                fi
                 make -j"$(nproc)"
                 EXT_REL="$("${HOST_PREFIX}/bin/php-config" --extension-dir | sed "s|^.*/lib/php/extensions/|lib/php/extensions/|")"
                 echo "${EXT_REL}" > /work/ext_rel.txt
