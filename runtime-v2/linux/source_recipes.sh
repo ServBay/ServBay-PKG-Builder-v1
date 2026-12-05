@@ -159,8 +159,8 @@ build_git() {
     --with-zlib="${COMMON}" \
     --with-libpcre2="${COMMON}" \
     --without-tcltk
-  make -j"${JOBS}" NO_GETTEXT=1
-  make NO_GETTEXT=1 install
+  make -j"${JOBS}" NO_GETTEXT=1 NO_RUST=1
+  make NO_GETTEXT=1 NO_RUST=1 install
 }
 
 build_python() {
@@ -239,38 +239,100 @@ build_postgresql() {
 
 build_php() {
   cd "${SRC_DIR}"
-  LIBS="-ltinfo ${LIBS:-}" \
-  LIBZIP_CFLAGS="-I${COMMON}/include" \
-  LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
-  ./configure \
-    --prefix="${DEST}" \
-    --with-config-file-path="${SERVBAY_ROOT}/etc/php/${VERSION%.*}" \
-    --with-config-file-scan-dir="${SERVBAY_ROOT}/etc/php/${VERSION%.*}/conf.d" \
-    --enable-fpm \
-    --enable-bcmath \
-    --enable-calendar \
-    --enable-exif \
-    --enable-ftp \
-    --enable-gd \
-    --enable-intl \
-    --enable-mbstring \
-    --enable-mysqlnd \
-    --enable-opcache \
-    --enable-pcntl \
-    --enable-soap \
-    --enable-sockets \
-    --with-curl="${COMMON}" \
-    --with-openssl="${OPENSSL_PREFIX}" \
-    --with-zlib="${COMMON}" \
-    --with-bz2="${COMMON}" \
-    --with-zip \
-    --with-sodium="${COMMON}" \
-    --with-gmp="${COMMON}" \
-    --with-readline="${COMMON}" \
-    --with-mysqli=mysqlnd \
-    --with-pdo-mysql=mysqlnd \
-    --with-pdo-sqlite \
-    --with-sqlite3
+  local series
+  series="$(echo "${VERSION}" | awk -F. '{print $1"."$2}')"
+  local prep_dir="/tmp/servbay-php-prep"
+  rm -rf "${prep_dir}" && mkdir -p "${prep_dir}"
+  PKG_CONFIG="$(command -v pkg-config)" python3 "${REPO_ROOT}/runtime-v2/ci/php_source.py" \
+    --source "${SRC_DIR}" \
+    --version "${VERSION}" \
+    --build-dir "${prep_dir}" \
+    --common "${COMMON}"
+
+  local patch_dir="${REPO_ROOT}/runtime-v2/patch"
+  local patches=()
+  case "${series}" in
+    7.0) patches=( "php-openssl3/openssl.patch:p1" "php7.0/icu.patch:p0" "php7.0/icu-2.patch:p1" "php7.0/onig.patch:p0" "php7.0/zend-sprintf.patch:p1" "php7.0/gd-configure-runtime-test.patch:p1" "php7.0/tidy-buffio-header.patch:p1" ) ;;
+    7.1) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.1/icu.patch:p1" "php7.1/gd-configure-runtime-test.patch:p1" ) ;;
+    7.2) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.2/icu.patch:p1" "php7.2/gd-configure-runtime-test.patch:p1" ) ;;
+    7.3) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.3/icu.patch:p1" "php7.3/gd-configure-runtime-test.patch:p1" ) ;;
+    7.4) patches=( "php-openssl3/openssl.patch:p1" "php7.4/gd-configure-runtime-test.patch:p1" "php7.4/libxml.patch:p1" ) ;;
+    8.0) patches=( "php-openssl3/openssl.patch:p1" "php-openssl3/openssl-2.patch:p1" "php8.0/libxml.patch:p1" ) ;;
+  esac
+  for spec in "${patches[@]}"; do
+    local pf="${spec%%:*}"
+    local pl="${spec##*:}"
+    if [[ -f "${patch_dir}/${pf}" ]]; then
+      echo "==> Applying PHP ${series} patch: ${pf} (-${pl})"
+      patch --batch --forward "-${pl}" -i "${patch_dir}/${pf}" || true
+    fi
+  done
+
+  local cfg_args=(
+    "--prefix=${DEST}"
+    "--with-config-file-path=${SERVBAY_ROOT}/etc/php/${series}"
+    "--with-config-file-scan-dir=${SERVBAY_ROOT}/etc/php/${series}/conf.d"
+    "--enable-fpm"
+    "--enable-bcmath"
+    "--enable-calendar"
+    "--enable-exif"
+    "--enable-ftp"
+    "--enable-intl"
+    "--enable-mbstring"
+    "--enable-mysqlnd"
+    "--enable-opcache"
+    "--enable-pcntl"
+    "--enable-soap"
+    "--enable-sockets"
+    "--with-curl=${COMMON}"
+    "--with-openssl=${OPENSSL_PREFIX}"
+    "--with-zlib=${COMMON}"
+    "--with-bz2=${COMMON}"
+    "--with-gmp=${COMMON}"
+    "--with-readline=${COMMON}"
+    "--with-mysqli=mysqlnd"
+    "--with-pdo-mysql=mysqlnd"
+    "--with-pdo-sqlite"
+    "--with-sqlite3"
+  )
+  case "${series}" in
+    7.0|7.1|7.2|7.3)
+      cfg_args+=(
+        "--with-gd"
+        "--with-jpeg-dir=${COMMON}"
+        "--with-png-dir=${COMMON}"
+        "--with-freetype-dir=${COMMON}"
+        "--with-webp-dir=${COMMON}"
+        "--with-icu-dir=${COMMON}"
+        "--with-libxml-dir=${COMMON}"
+        "--enable-zip"
+        "--with-libzip=${COMMON}"
+      )
+      [[ "${series}" == "7.0" ]] && cfg_args+=( "--with-onig=${COMMON}" )
+      [[ "${series}" == "7.2" || "${series}" == "7.3" ]] && cfg_args+=( "--with-sodium=${COMMON}" )
+      [[ "${series}" == "7.3" ]] && cfg_args+=( "--without-pcre-jit" )
+      ;;
+    *)
+      cfg_args+=(
+        "--enable-gd"
+        "--with-jpeg"
+        "--with-webp"
+        "--with-freetype"
+        "--with-zip"
+        "--with-sodium=${COMMON}"
+      )
+      ;;
+  esac
+
+  local extra_env=()
+  if [[ -x "${prep_dir}/tmp/php-tools/freetype-config" ]]; then
+    extra_env+=( "FREETYPE2_CONFIG=${prep_dir}/tmp/php-tools/freetype-config" )
+  fi
+  env "${extra_env[@]}" \
+    LIBS="-ltinfo ${LIBS:-}" \
+    LIBZIP_CFLAGS="-I${COMMON}/include" \
+    LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
+    ./configure "${cfg_args[@]}"
   make -j"${JOBS}"
   make install
 }

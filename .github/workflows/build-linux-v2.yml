@@ -199,11 +199,16 @@ jobs:
           actual_bytes="$(stat -c %s "${archive}")"
           tar -xf "${archive}" -C src-tree --strip-components=1
           python3 - <<PY
-          import json
+          import importlib.util, json
           from pathlib import Path
+          src_ver = "${PKG_VERSION}"
+          if "${PKG_NAME}" == "php":
+              spec = importlib.util.spec_from_file_location("ps", Path("runtime-v2/ci/php_source.py"))
+              ps = importlib.util.module_from_spec(spec); spec.loader.exec_module(ps)
+              src_ver = ps.source_version("${PKG_VERSION}")
           Path("source.json").write_text(json.dumps({
               "path": str(Path("${archive}").resolve()),
-              "version": "${PKG_VERSION}",
+              "version": src_ver,
               "url": "${SOURCE_URL}",
               "sha256": "${actual_sha}",
               "bytes": int("${actual_bytes}"),
