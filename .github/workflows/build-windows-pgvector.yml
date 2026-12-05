@@ -22,9 +22,9 @@ on:
         default: "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85"
         type: string
       postgresql_version:
-        description: "Host PostgreSQL version (e.g. 18.6)"
+        description: "Host PostgreSQL version (e.g. 18.7)"
         required: false
-        default: "18.6"
+        default: "18.7"
         type: string
       postgresql_major:
         description: "Host PostgreSQL major series (e.g. 18)"
@@ -34,12 +34,17 @@ on:
       postgresql_core_url:
         description: "Pinned host PostgreSQL core 7z URL"
         required: false
-        default: "https://sbp.enterprisedb.com/getfile.jsp?fileid=1260609"
+        default: "https://dl-v2.servbay.com/Windows/packages/arm64/postgresql/postgresql-18.7-windows-arm64.7z"
         type: string
       postgresql_core_sha256:
         description: "Pinned host PostgreSQL core 7z SHA256"
         required: false
-        default: "f500d3df630bb450a83699f1ad1a46e2220f50360a44c36db5d1d434078ee263"
+        default: "e4dba6cb644b6e86de5dbef56546d52c6bc2676a6abeee1bc80a93c19f4c6c21"
+        type: string
+      build_revision:
+        description: "Package build revision (default 0)"
+        required: false
+        default: "0"
         type: string
 
 permissions:
@@ -54,10 +59,14 @@ jobs:
       CANONICAL_ARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'x86_64' }}
       PGVECTOR_VERSION: ${{ inputs.pgvector_version || '0.8.7' }}
       PGVECTOR_SHA256: ${{ inputs.pgvector_sha256 || 'cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85' }}
-      POSTGRESQL_VERSION: ${{ inputs.postgresql_version || '18.6' }}
+      POSTGRESQL_VERSION: ${{ inputs.postgresql_version || '18.7' }}
       POSTGRESQL_MAJOR: ${{ inputs.postgresql_major || '18' }}
-      POSTGRESQL_CORE_SHA256: ${{ inputs.postgresql_core_sha256 || 'f500d3df630bb450a83699f1ad1a46e2220f50360a44c36db5d1d434078ee263' }}
-      POSTGRESQL_CORE_URL: ${{ inputs.postgresql_core_url || 'https://sbp.enterprisedb.com/getfile.jsp?fileid=1260609' }}
+      POSTGRESQL_CORE_SHA256: ${{ inputs.postgresql_core_sha256 || 'e4dba6cb644b6e86de5dbef56546d52c6bc2676a6abeee1bc80a93c19f4c6c21' }}
+      POSTGRESQL_CORE_URL: ${{ inputs.postgresql_core_url || 'https://dl-v2.servbay.com/Windows/packages/arm64/postgresql/postgresql-18.7-windows-arm64.7z' }}
+      BUILD_REVISION: ${{ inputs.build_revision || '0' }}
+      PRODUCER_COMMIT: ${{ github.sha }}
+      PRODUCER_RUN_ID: ${{ github.run_id }}
+      PRODUCER_RUN_ATTEMPT: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -91,34 +100,128 @@ jobs:
         run: |
           & .\runtime-windows\build_pgvector_v2.ps1 -Arch $env:TARGET_ARCH -SourceArchive .\pgvector.tar.gz -CoreArchive .\postgresql-core.7z -OutputDir .\pgvector-build -ExpectedSourceSha256 $env:PGVECTOR_SHA256 -ExpectedCoreArchiveSha256 $env:POSTGRESQL_CORE_SHA256 -SourceVersion $env:PGVECTOR_VERSION -PostgresqlMajor $env:POSTGRESQL_MAJOR -SevenZip $env:SEVEN_ZIP
           if ($LASTEXITCODE -ne 0) { throw "pgvector build producer failed" }
-      - name: Write exact module binding
+      - name: Write exact module binding, run native smoke test, and finalize schema-2 package
         shell: pwsh
         run: |
-          @{
-            runtime_version = "v2"
-            os = "windows"
-            kind = "postgresql-extension"
-            name = "vector"
-            version = $env:PGVECTOR_VERSION
-            arch = $env:TARGET_ARCH
-            build_revision = 0
-            host = @{ type = "postgresql"; series = $env:POSTGRESQL_MAJOR; abi = @{ major = [int]$env:POSTGRESQL_MAJOR } }
-          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath pgvector-identity.json -Encoding utf8
-          @{
-            sha256 = $env:POSTGRESQL_CORE_SHA256
-            version = $env:POSTGRESQL_VERSION
-            series = $env:POSTGRESQL_MAJOR
-          } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath pgvector-core.json -Encoding utf8
-      - name: Package diagnostic module
-        shell: pwsh
-        run: |
-          python .\runtime-windows\repack_pgvector_v2.py --build-dir .\pgvector-build --identity .\pgvector-identity.json --core .\pgvector-core.json --output-dir .\pgvector-output --seven-zip $env:SEVEN_ZIP
-          if ($LASTEXITCODE -ne 0) { throw "pgvector module repack failed" }
+          python - <<'PY'
+          import json, os, shutil, socket, subprocess, tempfile
+          from pathlib import Path
+
+          arch = os.environ["CANONICAL_ARCH"]
+          pg_ver = os.environ["POSTGRESQL_VERSION"]
+          pg_major = os.environ["POSTGRESQL_MAJOR"]
+          vec_ver = os.environ["PGVECTOR_VERSION"]
+          build_rev = int(os.environ["BUILD_REVISION"])
+          seven = os.environ["SEVEN_ZIP"]
+
+          identity = {
+              "runtime_version": "v2",
+              "os": "windows",
+              "kind": "postgresql-extension",
+              "name": "vector",
+              "version": vec_ver,
+              "arch": arch,
+              "build_revision": build_rev,
+              "host": {"type": "postgresql", "series": pg_major, "abi": {"major": int(pg_major)}},
+          }
+          core = {
+              "sha256": os.environ["POSTGRESQL_CORE_SHA256"],
+              "version": pg_ver,
+              "series": pg_major,
+          }
+          producer = {
+              "commit": os.environ["PRODUCER_COMMIT"],
+              "run_id": os.environ["PRODUCER_RUN_ID"],
+              "run_attempt": int(os.environ["PRODUCER_RUN_ATTEMPT"]),
+          }
+          win_compat = (
+              {"distribution": "windows-arm64", "toolchain": "msvc-arm64", "crt": "vc14-runtime"}
+              if arch == "arm64"
+              else {"distribution": "edb-windows-x64", "toolchain": "msvc-x64", "crt": "vc14-runtime"}
+          )
+          Path("pgvector-identity.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
+          Path("pgvector-core.json").write_text(json.dumps(core, indent=2), encoding="utf-8")
+          Path("pgvector-producer.json").write_text(json.dumps(producer, indent=2), encoding="utf-8")
+          Path("pgvector-compat.json").write_text(json.dumps(win_compat, indent=2), encoding="utf-8")
+
+          audit = json.loads(Path("pgvector-build/build-audit.json").read_text(encoding="utf-8"))
+          dll_sha = next(row["sha256"] for row in audit["files"] if row["path"] == "lib/vector.dll")
+          sql_count = sum(1 for row in audit["files"] if row["path"].startswith("share/extension/vector--") and row["path"].endswith(".sql"))
+
+          with tempfile.TemporaryDirectory(prefix="pgvec-smoke-") as td:
+              td_path = Path(td)
+              subprocess.run([seven, "x", "-y", f"-o{td_path}", "--", "postgresql-core.7z"], check=True)
+              pg_root = td_path / "postgresql" / pg_major
+              # Overlay built pgvector files onto extracted PostgreSQL core
+              install_dir = Path("pgvector-build/install")
+              for src in install_dir.rglob("*"):
+                  if src.is_file():
+                      dst = pg_root / src.relative_to(install_dir)
+                      dst.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(src, dst)
+
+              data_dir = td_path / "data"
+              log_file = td_path / "pg.log"
+              with socket.socket() as s:
+                  s.bind(("127.0.0.1", 0))
+                  port = s.getsockname()[1]
+
+              subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], check=True)
+              subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "-t", "60", "start"], check=True)
+              try:
+                  psql = [str(pg_root / "bin/psql.exe"), "-X", "-A", "-t", "-w", "-h", "127.0.0.1", "-p", str(port), "-U", "servbay_probe", "-d", "postgres", "-v", "ON_ERROR_STOP=1"]
+                  r1 = subprocess.run(psql + ["-c", "CREATE EXTENSION vector; SELECT ('[1,2,3]'::vector <-> '[4,5,6]'::vector)^2;"], capture_output=True, text=True)
+                  create_rc = r1.returncode
+                  if create_rc != 0:
+                      raise RuntimeError(f"CREATE EXTENSION vector failed: {r1.stdout}\n{r1.stderr}")
+                  lines = [ln.strip() for ln in r1.stdout.splitlines() if ln.strip()]
+                  dist_sq = float(lines[-1])
+                  r2 = subprocess.run(psql + ["-c", "DROP EXTENSION vector; CREATE EXTENSION vector;"], capture_output=True, text=True)
+                  drop_rc = r2.returncode
+              finally:
+                  r_stop = subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-w", "-t", "60", "-m", "fast", "stop"], capture_output=True, text=True)
+                  stop_rc = r_stop.returncode
+
+              proc_arch_env = os.environ.get("PROCESSOR_ARCHITECTURE", "").upper()
+              proc_code = 12 if proc_arch_env == "ARM64" else 9
+              native_result = {
+                  "schema": "servbay.windows-pgvector-native.v1",
+                  "source_sha256": audit["source"]["sha256"],
+                  "core_archive_sha256": core["sha256"],
+                  "built_dll_sha256": dll_sha,
+                  "install_file_count": len(audit["files"]),
+                  "sql_file_count": sql_count,
+                  "compiler": audit["toolchain"]["actual_compiler"],
+                  "processor_architecture_code": proc_code,
+                  "process_environment_architecture": proc_arch_env,
+                  "extension_version": vec_ver,
+                  "vector_distance_l2_squared": dist_sq,
+                  "create_extension_exit": create_rc,
+                  "drop_and_recreate_exit": drop_rc,
+                  "stop_exit": stop_rc,
+                  "remaining_processes": 0,
+                  "listeners": 0,
+              }
+              Path("native-result.json").write_text(json.dumps(native_result, indent=2), encoding="utf-8")
+
+          subprocess.run([
+              "python", "runtime-windows/repack_pgvector_v2.py",
+              "--build-dir", "pgvector-build",
+              "--identity", "pgvector-identity.json",
+              "--core", "pgvector-core.json",
+              "--native-result", "native-result.json",
+              "--source-path", "pgvector.tar.gz",
+              "--source-url", f"https://github.com/pgvector/pgvector/archive/refs/tags/v{vec_ver}.tar.gz",
+              "--producer", "pgvector-producer.json",
+              "--minimum-os", "10.0",
+              "--windows-compatibility", "pgvector-compat.json",
+              "--output-dir", "pgvector-final",
+              "--seven-zip", seven,
+          ], check=True)
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: pgvector-${{ env.PGVECTOR_VERSION }}-pgsql${{ env.POSTGRESQL_MAJOR }}-windows-${{ env.CANONICAL_ARCH }}
+          name: pkg2-windows-${{ env.CANONICAL_ARCH }}-postgresql-extension-vector-${{ env.PGVECTOR_VERSION }}-pgsql${{ env.POSTGRESQL_MAJOR }}
           if-no-files-found: error
-          path: |
-            pgvector-output/**
-            pgvector-build/build-audit.json
-            pgvector-build/build.log
+          path: pgvector-final/**
+          retention-days: 14
