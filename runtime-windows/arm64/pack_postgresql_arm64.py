@@ -74,6 +74,16 @@ def main():
     for binary in REQUIRED_BINARIES:
         if not (install_dir / "bin" / binary).is_file():
             raise ValueError(f"Missing required PostgreSQL binary: bin/{binary}")
+    # Meson installs server headers under include/postgresql/server by default;
+    # mirror into include/server (and top-level include/) for ServBay/pgvector layout parity.
+    pg_meson_inc = install_dir / "include" / "postgresql"
+    if pg_meson_inc.is_dir():
+        if (pg_meson_inc / "server").is_dir() and not (install_dir / "include" / "server").exists():
+            shutil.copytree(pg_meson_inc / "server", install_dir / "include" / "server")
+        for hdr in pg_meson_inc.iterdir():
+            dst = install_dir / "include" / hdr.name
+            if hdr.is_file() and not dst.exists():
+                shutil.copy2(hdr, dst)
     pg_config_h = install_dir / "include" / "server" / "pg_config.h"
     if not pg_config_h.is_file():
         raise ValueError("Missing required PostgreSQL header: include/server/pg_config.h")

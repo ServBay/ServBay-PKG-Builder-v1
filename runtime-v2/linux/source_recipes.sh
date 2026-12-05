@@ -297,6 +297,7 @@ build_php() {
   )
   case "${series}" in
     7.0|7.1|7.2|7.3)
+      sed -i 's/-lwebp/-lwebp -lsharpyuv/g' configure
       cfg_args+=(
         "--with-gd"
         "--with-jpeg-dir=${COMMON}"
@@ -404,7 +405,7 @@ build_minio() {
     export GOCACHE="/tmp/servbay-gocache"
     local year
     year="$(date +%Y)"
-    go build -trimpath \
+    go build -trimpath -buildvcs=false \
       -ldflags="-s -w -X github.com/minio/minio/cmd.Version=${VERSION} -X github.com/minio/minio/cmd.ReleaseTag=RELEASE.${VERSION} -X github.com/minio/minio/cmd.CommitID=SERVBAY-${VERSION} -X github.com/minio/minio/cmd.CopyrightYear=${year}" \
       -o "${DEST}/bin/minio" .
   )

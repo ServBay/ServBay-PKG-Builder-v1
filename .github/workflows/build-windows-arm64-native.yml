@@ -216,13 +216,37 @@ jobs:
             $sslMeson = if ($env:OPENSSL_ARM64_ROOT) {
               "-Dextra_include_dirs=`"$env:OPENSSL_ARM64_ROOT\include`" -Dextra_lib_dirs=`"$env:OPENSSL_ARM64_ROOT\lib`""
             } else { "" }
-            $cmd = @"
+            $setupCmd = @"
             call "$env:VCVARSALL" arm64
             set LDFLAGS=crypt32.lib ws2_32.lib
-            meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl $sslMeson -Dzlib=disabled -Dlz4=disabled -Dzstd=disabled -Dicu=disabled || exit /b 1
+            meson setup "$bld" "$src" --prefix="$inst" --buildtype=release -Dssl=openssl $sslMeson -Dzlib=disabled -Dlz4=disabled -Dzstd=disabled -Dicu=disabled
+          "@
+            Set-Content -Path "work\setup.cmd" -Value $setupCmd -Encoding ascii
+            $setupOut = cmd.exe /c "work\setup.cmd" 2>&1
+            $setupOut | Write-Host
+            if ($LASTEXITCODE -ne 0) {
+              $joined = ($setupOut | Out-String)
+              if ($joined -match "file conflicts between source and build directory") {
+                Write-Host "Cleaning pre-generated PG tarball files conflicting with Meson..."
+                $srcNorm = $src.Replace('\', '/')
+                $matches = [regex]::Matches($joined, [regex]::Escape($srcNorm) + '/[^\s]+')
+                foreach ($m in $matches) {
+                  $fp = $m.Value.Replace('/', '\')
+                  if (Test-Path $fp) { Remove-Item -Force $fp }
+                }
+                if (Test-Path $bld) { Remove-Item -Recurse -Force $bld }
+                cmd.exe /c "work\setup.cmd"
+                if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 meson setup failed after cleanup" }
+              } else {
+                throw "PostgreSQL ARM64 meson setup failed"
+              }
+            }
+            $buildCmd = @"
+            call "$env:VCVARSALL" arm64
+            set LDFLAGS=crypt32.lib ws2_32.lib
             ninja -C "$bld" install || exit /b 1
           "@
-            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
+            Set-Content -Path "work\run.cmd" -Value $buildCmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 build failed" }
             if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
