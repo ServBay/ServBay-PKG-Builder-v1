@@ -179,7 +179,32 @@ jobs:
               path_parts = [str(pg_root / "bin"), str(pg_root / "lib")] + crt_dirs + [str(Path(sys.executable).parent), "C:\\Windows\\System32", "C:\\Windows"]
               pg_env["PATH"] = ";".join(path_parts)
               print("pg_env PATH:", pg_env["PATH"], flush=True)
-              subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], check=True, env=pg_env)
+              print("pg_root/bin dlls:", sorted(p.name for p in (pg_root / "bin").glob("*.dll")), flush=True)
+              for probe_bin in ("pg_config.exe", "postgres.exe", "initdb.exe"):
+                  pr = subprocess.run([str(pg_root / "bin" / probe_bin), "--version"], capture_output=True, text=True, env=pg_env)
+                  print(f"probe {probe_bin}: rc={pr.returncode} hex={pr.returncode & 0xffffffff:#x} out={pr.stdout.strip()!r} err={pr.stderr.strip()!r}", flush=True)
+              init_r = subprocess.run([str(pg_root / "bin/initdb.exe"), "-D", str(data_dir), "-U", "servbay_probe", "--encoding=UTF8", "--locale=C", "--auth=trust"], capture_output=True, text=True, env=pg_env)
+              print(f"initdb rc={init_r.returncode} hex={init_r.returncode & 0xffffffff:#x}", flush=True)
+              if init_r.stdout: print("initdb stdout:", init_r.stdout, flush=True)
+              if init_r.stderr: print("initdb stderr:", init_r.stderr, flush=True)
+              if init_r.returncode != 0:
+                  import ctypes
+                  for dll_path in (pg_root / "bin/libpq.dll", pg_root / "bin/vcruntime140.dll"):
+                      try:
+                          ctypes.WinDLL(str(dll_path))
+                          print(f"WinDLL OK: {dll_path.name}", flush=True)
+                      except OSError as e:
+                          print(f"WinDLL FAIL {dll_path.name}: {e}", flush=True)
+                  # Check PE machine of copied vcruntime140.dll
+                  import struct
+                  for fn in ("initdb.exe", "postgres.exe", "libpq.dll", "vcruntime140.dll"):
+                      fp = pg_root / "bin" / fn
+                      if fp.is_file():
+                          b = fp.read_bytes()
+                          pe = struct.unpack_from("<I", b, 0x3C)[0]
+                          m = struct.unpack_from("<H", b, pe + 4)[0]
+                          print(f"PE {fn}: machine={m:#06x} size={len(b)}", flush=True)
+                  raise RuntimeError(f"initdb failed with rc={init_r.returncode} ({init_r.returncode & 0xffffffff:#x})")
               subprocess.run([str(pg_root / "bin/pg_ctl.exe"), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "-t", "60", "start"], check=True, env=pg_env)
               try:
                   psql = [str(pg_root / "bin/psql.exe"), "-X", "-A", "-t", "-w", "-h", "127.0.0.1", "-p", str(port), "-U", "servbay_probe", "-d", "postgres", "-v", "ON_ERROR_STOP=1"]
