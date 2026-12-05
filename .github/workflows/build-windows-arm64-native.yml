@@ -206,8 +206,9 @@ jobs:
           slock = src / "src/include/storage/s_lock.h"
           if slock.is_file():
               t = slock.read_text(encoding="utf-8")
-              if "_M_ARM64" not in t:
-                  t = t.replace("#elif defined(_MSC_VER)", "#elif defined(_MSC_VER) && defined(_M_ARM64)\n#define SPIN_DELAY() __yield()\n#elif defined(_MSC_VER)")
+              if "_mm_pause();" in t and "_M_ARM64" not in t:
+                  t = t.replace("#ifdef _MSC_VER", "#ifdef _MSC_VER\n#include <intrin.h>", 1)
+                  t = t.replace("_mm_pause();", "#if defined(_M_ARM64)\n\t__yield();\n#else\n\t_mm_pause();\n#endif")
                   slock.write_text(t, encoding="utf-8")
           '@
             python -c $pgPatch "$src"
