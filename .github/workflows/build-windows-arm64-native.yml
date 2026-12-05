@@ -476,7 +476,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pkg2-windows-arm64-package-${{ inputs.package }}-${{ inputs.version }}
+          name: pkg2-windows-arm64-package-${{ inputs.package }}-${{ inputs.version }}${{ inputs.build_revision != '0' && format('-r{0}', inputs.build_revision) || '' }}
           if-no-files-found: error
           path: work\out\**
           retention-days: 14
