@@ -11,8 +11,19 @@ PE_EXTENSIONS = {".exe", ".dll", ".pyd", ".ocx"}
 EXPECTED_MACHINE = {"arm64": 0xAA64, "x86_64": 0x8664}
 
 
+def _rva_to_offset(sec_data: bytes, num_sections: int, rva: int):
+    for i in range(num_sections):
+        s_off = i * 40
+        if s_off + 40 > len(sec_data):
+            break
+        vsize, vrva, rsize, rptr = struct.unpack_from("<IIII", sec_data, s_off + 8)
+        if vrva <= rva < vrva + max(vsize, rsize):
+            return rptr + (rva - vrva)
+    return None
+
+
 def pe_info(path: Path):
-    """Return (machine, is_clr_ilonly) for a PE file, or None if not PE."""
+    """Return (machine, is_clr_ilonly, is_arm64x) for a PE file, or None if not PE."""
     with path.open("rb") as handle:
         head = handle.read(64)
         if len(head) < 64 or head[:2] != b"MZ":
@@ -25,30 +36,39 @@ def pe_info(path: Path):
         machine, num_sections = struct.unpack_from("<HH", pe_sig_coff, 4)
         opt_size = struct.unpack_from("<H", pe_sig_coff, 20)[0]
         opt = handle.read(opt_size)
+        sec_data = handle.read(num_sections * 40)
         is_clr_ilonly = False
+        is_arm64x = False
         if len(opt) >= 2:
             magic = struct.unpack_from("<H", opt, 0)[0]
             dd_off = 96 if magic == 0x010B else (112 if magic == 0x020B else None)
-            if dd_off is not None and len(opt) >= dd_off + 15 * 8:
-                clr_rva, clr_size = struct.unpack_from("<II", opt, dd_off + 14 * 8)
-                if clr_rva > 0 and clr_size >= 72:
-                    sec_data = handle.read(num_sections * 40)
-                    for i in range(num_sections):
-                        s_off = i * 40
-                        if s_off + 40 > len(sec_data):
-                            break
-                        vsize, vrva, rsize, rptr = struct.unpack_from("<IIII", sec_data, s_off + 8)
-                        span = max(vsize, rsize)
-                        if vrva <= clr_rva < vrva + span:
-                            handle.seek(rptr + (clr_rva - vrva))
+            if dd_off is not None:
+                # ECMA-335 pure-IL (.NET AnyCPU / satellite resource) check
+                if len(opt) >= dd_off + 15 * 8:
+                    clr_rva, clr_size = struct.unpack_from("<II", opt, dd_off + 14 * 8)
+                    if clr_rva > 0 and clr_size >= 72:
+                        f_off = _rva_to_offset(sec_data, num_sections, clr_rva)
+                        if f_off is not None:
+                            handle.seek(f_off)
                             cor20 = handle.read(20)
                             if len(cor20) >= 20:
                                 flags = struct.unpack_from("<I", cor20, 16)[0]
-                                # COMIMAGE_FLAGS_ILONLY (0x1) & not 32BITREQUIRED (0x2)
                                 if (flags & 0x1) and not (flags & 0x2):
                                     is_clr_ilonly = True
-                            break
-        return machine, is_clr_ilonly
+                # Microsoft ARM64X hybrid PE32+ check (e.g. vcruntime140_1.dll from VS ARM64 Redist)
+                if magic == 0x020B and machine == 0x8664 and len(opt) >= dd_off + 11 * 8:
+                    lc_rva, lc_size = struct.unpack_from("<II", opt, dd_off + 10 * 8)
+                    if lc_rva > 0 and lc_size >= 0xD0:
+                        f_off = _rva_to_offset(sec_data, num_sections, lc_rva)
+                        if f_off is not None:
+                            handle.seek(f_off)
+                            lc = handle.read(0xD0)
+                            if len(lc) >= 0xD0:
+                                struct_sz = struct.unpack_from("<I", lc, 0)[0]
+                                chpe_ptr = struct.unpack_from("<Q", lc, 0xC8)[0]
+                                if struct_sz >= 0xD0 and chpe_ptr != 0:
+                                    is_arm64x = True
+        return machine, is_clr_ilonly, is_arm64x
 
 
 def pe_machine(path: Path):
@@ -71,6 +91,7 @@ CROSS_TARGET_SHIM_PARTS = (
     "/Microsoft.NETCore.App.Host.win-x86/",
     "/Containers/containerize/",
     "/Microsoft.DiaSymReader.Native.amd64.dll",
+    "/tcl/nmake/",
 )
 
 
@@ -91,9 +112,11 @@ def verify_tree(root: Path, arch: str, *, allow_x64_prism=False, allow_cross_shi
         info = pe_info(path)
         if info is None:
             continue
-        machine, is_clr_ilonly = info
+        machine, is_clr_ilonly, is_arm64x = info
         checked += 1
         if arch == "arm64" and machine == 0x014C and is_clr_ilonly:
+            continue
+        if arch == "arm64" and is_arm64x:
             continue
         if arch == "arm64" and allow_cross_shims and _is_cross_target_shim(path.relative_to(root).as_posix()):
             continue

@@ -74,7 +74,7 @@ jobs:
           if [[ "${PKG}" == "redis" || "${PKG}" == "pinggy" ]]; then
             extra_args+=(--allow-prism-x64)
           fi
-          if [[ "${PKG}" == "dotnetsdk" || "${PKG}" == "maven" || "${PKG}" == "git" ]]; then
+          if [[ "${PKG}" == "dotnetsdk" || "${PKG}" == "maven" || "${PKG}" == "git" || "${PKG}" == "python" ]]; then
             extra_args+=(--allow-cross-shims)
           fi
           if [[ "${PKG}" == "maven" || "${PKG}" == "phpmyadmin" || "${PKG}" == "adminer" || "${PKG}" == "composer" ]]; then
