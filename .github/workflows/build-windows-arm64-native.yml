@@ -57,7 +57,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           choco feature enable -n=allowGlobalConfirmation
-          choco install cmake ninja strawberryperl 7zip --yes --no-progress --limit-output
+          choco install cmake ninja strawberryperl 7zip winflexbison3 --yes --no-progress --limit-output
           @(
             "C:\Program Files\CMake\bin",
             "C:\Strawberry\perl\site\bin",
@@ -232,14 +232,14 @@ jobs:
             $cmd = @"
             call "$env:VCVARSALL" arm64
             cd /d "$src"
-            "$bash" -lc "auto/configure --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-stream --with-stream_ssl_module"
+            "$bash" -c "if [ -f auto/configure ]; then CFG=auto/configure; else CFG=./configure; fi; \$CFG --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-stream --with-stream_ssl_module"
             if errorlevel 1 exit /b 1
             nmake
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "Nginx ARM64 build failed" }
-            New-Item -ItemType Directory -Force -Path "$inst\sbin", "$inst\conf" | Out-Null
-            Copy-Item (Join-Path $src "objs\nginx.exe") "$inst\sbin\nginx.exe" -Force
+            New-Item -ItemType Directory -Force -Path "$inst\conf" | Out-Null
+            Copy-Item (Join-Path $src "objs\nginx.exe") "$inst\nginx.exe" -Force
             Copy-Item (Join-Path $src "conf\*") "$inst\conf\" -Recurse -Force
           }
 
@@ -261,12 +261,14 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $stageZip = Join-Path $PWD "work\staged-arm64.zip"
-          Compress-Archive -Path work\install\* -DestinationPath $stageZip -Force
-          $zipHash = (Get-FileHash $stageZip -Algorithm SHA256).Hash.ToLowerInvariant()
-          $zipBytes = (Get-Item $stageZip).Length
+          $stage7z = Join-Path $PWD "work\staged-arm64.7z"
+          if (Test-Path $stage7z) { Remove-Item -Force $stage7z }
+          & "C:\Program Files\7-Zip\7z.exe" a -t7z -mx=5 -y $stage7z ".\work\install\*" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z staging failed" }
+          $zipHash = (Get-FileHash $stage7z -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipBytes = (Get-Item $stage7z).Length
           @{
-            path = $stageZip
+            path = $stage7z
             version = $env:PKG_VERSION
             sha256 = $zipHash
             bytes = $zipBytes
