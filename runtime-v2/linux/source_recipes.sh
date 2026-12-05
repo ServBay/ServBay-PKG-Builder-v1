@@ -292,19 +292,24 @@ build_mariadb() {
 }
 
 build_mysql() {
-  cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="${DEST}" \
-    -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
-    -DWITH_SSL="${OPENSSL_PREFIX}" \
-    -DWITH_ZLIB=system \
-    -DWITH_ZSTD=system \
-    -DWITH_LZ4=system \
-    -DWITH_ICU=system \
-    -DWITH_UNIT_TESTS=OFF \
-    -DINSTALL_MYSQLTESTDIR=""
-  cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
-  cmake --install "${SRC_DIR}/_build"
+  (
+    unset CPPFLAGS
+    export CFLAGS="-O2 -fPIC"
+    export CXXFLAGS="-O2 -fPIC"
+    cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="${DEST}" \
+      -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
+      -DWITH_SSL="${OPENSSL_PREFIX}" \
+      -DWITH_ZLIB=system \
+      -DWITH_ZSTD=system \
+      -DWITH_LZ4=system \
+      -DWITH_ICU=system \
+      -DWITH_UNIT_TESTS=OFF \
+      -DINSTALL_MYSQLTESTDIR=""
+    cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
+    cmake --install "${SRC_DIR}/_build"
+  )
 }
 
 build_minio() {

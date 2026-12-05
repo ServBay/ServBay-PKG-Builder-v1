@@ -105,8 +105,8 @@ jobs:
           set -euo pipefail
           source_filename="$(basename "${SOURCE_URL}")"
           source_path="input/${source_filename}"
-          # repack_v2.py expects a .7z input; if upstream provides .zip (e.g. .NET SDK), normalize losslessly.
-          if [[ "${source_filename}" != *.7z ]]; then
+          # repack_v2.py expects a flat .7z input; unwrap single top-level dir for non-.7z and RubyInstaller .7z.
+          if [[ "${source_filename}" != *.7z || "${PKG}" == "ruby" ]]; then
             mkdir -p zip-stage
             case "${source_filename}" in
               *.tar.xz|*.tar.gz|*.tgz|*.tar.bz2)

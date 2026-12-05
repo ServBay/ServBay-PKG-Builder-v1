@@ -156,7 +156,7 @@ jobs:
           if [[ "${PKG_NAME}" == "ollama" ]]; then
             find staged -type f -name '*.so*' | while IFS= read -r so; do
               rpath="$(patchelf --print-rpath "${so}" 2>/dev/null || true)"
-              if [[ -n "${rpath}" && "${rpath}" != '$ORIGIN'* ]]; then
+              if [[ -n "${rpath}" && "${rpath}" != '$ORIGIN' ]]; then
                 patchelf --set-rpath '$ORIGIN' "${so}"
               fi
             done

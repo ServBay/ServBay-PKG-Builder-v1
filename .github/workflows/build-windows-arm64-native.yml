@@ -193,21 +193,25 @@ jobs:
           elseif ($env:PKG_NAME -eq "postgresql") {
             # PG 16-19 via Meson + Ninja + MSVC ARM64 (2 verified patches: msvc_gendef.pl + s_lock.h)
             python -m pip install --disable-pip-version-check meson
-            python -c @"
+            $pgPatch = @'
+          import sys
           from pathlib import Path
-          src = Path(r'$src')
-          gendef = src / 'src/tools/msvc_gendef.pl'
+          src = Path(sys.argv[1])
+          gendef = src / "src/tools/msvc_gendef.pl"
           if gendef.is_file():
-              t = gendef.read_text(encoding='utf-8')
-              t = t.replace(\"'x86_64'\", \"'x86_64' || \$arch eq 'aarch64'\").replace('\"x86_64\"', '\"x86_64\" || \$arch eq \"aarch64\"')
-              gendef.write_text(t, encoding='utf-8')
-          slock = src / 'src/include/storage/s_lock.h'
+              t = gendef.read_text(encoding="utf-8")
+              t = t.replace("$arch eq 'x86_64'", "($arch eq 'x86_64' || $arch eq 'aarch64')")
+              t = t.replace('$arch eq "x86_64"', '($arch eq "x86_64" || $arch eq "aarch64")')
+              gendef.write_text(t, encoding="utf-8")
+          slock = src / "src/include/storage/s_lock.h"
           if slock.is_file():
-              t = slock.read_text(encoding='utf-8')
-              if '_M_ARM64' not in t:
-                  t = t.replace('#elif defined(_MSC_VER)', '#elif defined(_MSC_VER) && defined(_M_ARM64)\n#define SPIN_DELAY() __yield()\n#elif defined(_MSC_VER)')
-                  slock.write_text(t, encoding='utf-8')
-          "@
+              t = slock.read_text(encoding="utf-8")
+              if "_M_ARM64" not in t:
+                  t = t.replace("#elif defined(_MSC_VER)", "#elif defined(_MSC_VER) && defined(_M_ARM64)\n#define SPIN_DELAY() __yield()\n#elif defined(_MSC_VER)")
+                  slock.write_text(t, encoding="utf-8")
+          '@
+            python -c $pgPatch "$src"
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 patch failed" }
             $sslMeson = if ($env:OPENSSL_ARM64_ROOT) {
               "-Dextra_include_dirs=`"$env:OPENSSL_ARM64_ROOT\include`" -Dextra_lib_dirs=`"$env:OPENSSL_ARM64_ROOT\lib`""
             } else { "" }
