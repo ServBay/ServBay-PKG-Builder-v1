@@ -173,8 +173,9 @@ jobs:
             mongo_dir="${PWD}/staged/mongodb/${series}"
             mkdir -p "${mongo_dir}/lib"
             docker run --rm --platform "${{ matrix.docker_platform }}" \
+              -u "$(id -u):$(id -g)" \
               -v "${mongo_dir}/lib:/out" rockylinux:8 \
-              bash -lc 'cp -L /usr/lib64/libssl.so.1.1 /usr/lib64/libcrypto.so.1.1 /out/'
+              bash -lc 'cp -L /usr/lib64/libssl.so.1.1 /usr/lib64/libcrypto.so.1.1 /out/ && chmod 0755 /out/libssl.so.1.1 /out/libcrypto.so.1.1'
             chmod 0755 "${mongo_dir}/lib/libssl.so.1.1" "${mongo_dir}/lib/libcrypto.so.1.1"
             for bin in "${mongo_dir}"/bin/*; do
               [[ -f "${bin}" && ! -L "${bin}" ]] || continue
