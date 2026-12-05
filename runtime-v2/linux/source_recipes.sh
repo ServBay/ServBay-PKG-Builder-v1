@@ -329,11 +329,19 @@ build_php() {
   if [[ -x "${prep_dir}/tmp/php-tools/freetype-config" ]]; then
     extra_env+=( "FREETYPE2_CONFIG=${prep_dir}/tmp/php-tools/freetype-config" )
   fi
+  local php_cflags="${CFLAGS}"
   local php_cxxflags="${CXXFLAGS}"
   case "${series}" in
-    7.*|8.0) php_cxxflags="${CXXFLAGS} -std=c++17" ;;
+    7.0|7.1|7.2|7.3)
+      php_cflags="${CFLAGS} -DTRUE=1 -DFALSE=0"
+      php_cxxflags="${CXXFLAGS} -std=c++17 -DTRUE=1 -DFALSE=0"
+      ;;
+    7.4|8.0)
+      php_cxxflags="${CXXFLAGS} -std=c++17"
+      ;;
   esac
   env "${extra_env[@]}" \
+    CFLAGS="${php_cflags}" \
     CXXFLAGS="${php_cxxflags}" \
     LIBS="-ltinfo -lsharpyuv -lm -lpthread ${LIBS:-}" \
     WEBP_CFLAGS="-I${COMMON}/include" \
@@ -344,7 +352,7 @@ build_php() {
   case "${series}" in
     7.*|8.0) sed -i 's/-std=c++11/-std=c++17/g' Makefile ;;
   esac
-  sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm -lpthread/g' Makefile
+  sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm -lpthread/g; s/-lzip\b/-lzip -llzma -lzstd -lbz2 -lz/g' Makefile
   make -j"${JOBS}"
   make install
 }
