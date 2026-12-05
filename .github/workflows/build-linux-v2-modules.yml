@@ -184,9 +184,10 @@ jobs:
                     # Devlib libmemcached.a on x86_64 is non-PIC; build clean PIC static libmemcached-awesome 1.1.4
                     mkdir -p /tmp/mc-src /tmp/mc-pic
                     curl -fsSL https://github.com/awesomized/libmemcached/archive/refs/tags/1.1.4.tar.gz | tar -xz -C /tmp/mc-src --strip-components=1
-                    cmake -S /tmp/mc-src -B /tmp/mc-src/_b -G Ninja -DCMAKE_BUILD_TYPE=Release                       -DCMAKE_INSTALL_PREFIX=/tmp/mc-pic -DCMAKE_POSITION_INDEPENDENT_CODE=ON                       -DBUILD_SHARED_LIBS=OFF -DENABLE_SASL=OFF -DENABLE_DTRACE=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF
+                    cmake -S /tmp/mc-src -B /tmp/mc-src/_b -G Ninja -DCMAKE_BUILD_TYPE=Release                       -DCMAKE_INSTALL_PREFIX=/tmp/mc-pic -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_POSITION_INDEPENDENT_CODE=ON                       -DBUILD_SHARED_LIBS=OFF -DENABLE_SASL=OFF -DENABLE_DTRACE=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF
                     cmake --build /tmp/mc-src/_b -j"$(nproc)"
                     cmake --install /tmp/mc-src/_b
+                    export PKG_CONFIG_PATH="/tmp/mc-pic/lib/pkgconfig:${PKG_CONFIG_PATH}"
                     CONFIGURE_ARGS="--enable-memcached --with-libmemcached-dir=/tmp/mc-pic --with-zlib-dir=${COMMON} --disable-memcached-sasl"
                   fi
                 fi
