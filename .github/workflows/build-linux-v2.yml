@@ -127,9 +127,9 @@ jobs:
           print("Layout:", json.dumps(layout))
           PY
 
-      - name: Install zstd for prebuilt archives
+      - name: Install zstd and patchelf for prebuilt archives
         if: inputs.mode == 'prebuilt'
-        run: sudo apt-get update && sudo apt-get install -y zstd
+        run: sudo apt-get update && sudo apt-get install -y zstd patchelf
 
       - name: Stage prebuilt Linux package
         if: ${{ (inputs.mode || 'prebuilt') == 'prebuilt' }}
@@ -152,6 +152,14 @@ jobs:
             --staged-root staged \
             --save-source-to src-dl/prebuilt.archive \
             "${extra_args[@]}" > stage-result.json
+          if [[ "${PKG_NAME}" == "ollama" ]]; then
+            find staged -type f -name '*.so*' | while IFS= read -r so; do
+              rpath="$(patchelf --print-rpath "${so}" 2>/dev/null || true)"
+              if [[ -n "${rpath}" && "${rpath}" != '$ORIGIN'* ]]; then
+                patchelf --set-rpath '$ORIGIN' "${so}"
+              fi
+            done
+          fi
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -213,7 +221,7 @@ jobs:
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
               dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build \
-                autoconf automake libtool pkgconfig bison flex perl python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
+                autoconf automake libtool pkgconfig bison flex perl rpcgen libtirpc-devel python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
               source /opt/rh/gcc-toolset-12/enable
               ln -sf /usr/bin/python3.11 /usr/local/bin/python3
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r && patchelf --version
