@@ -81,6 +81,13 @@ mkdir -p "${GOPATH}/bin" "${GOCACHE}" "$(dirname "${OUTPUT}")"
 echo "==> Installing xcaddy..."
 go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
 
+# github.com/caddy-dns/azure@v0.7.0 bumps its minimum Caddy requirement to v2.11.9;
+# pin to v0.6.0/v0.5.0 when building older Caddy versions (e.g. 2.11.7).
+AZURE_PLUGIN="github.com/caddy-dns/azure"
+if python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('.')[:3]); sys.exit(0 if v < (2,11,9) else 1)" "${VERSION}" 2>/dev/null; then
+  AZURE_PLUGIN="github.com/caddy-dns/azure@v0.6.0"
+fi
+
 echo "==> Building Caddy v${VERSION} (${GOOS_VAL}/${GOARCH_VAL}) with full ServBay plugin set..."
 CGO_ENABLED=0 GOOS="${GOOS_VAL}" GOARCH="${GOARCH_VAL}" xcaddy build "v${VERSION}" \
   --output "${OUTPUT}" \
@@ -90,7 +97,7 @@ CGO_ENABLED=0 GOOS="${GOOS_VAL}" GOARCH="${GOARCH_VAL}" xcaddy build "v${VERSION
   --with github.com/caddy-dns/route53 \
   --with github.com/caddy-dns/godaddy \
   --with github.com/caddy-dns/googleclouddns \
-  --with github.com/caddy-dns/azure \
+  --with "${AZURE_PLUGIN}" \
   --with github.com/caddy-dns/alidns \
   --with github.com/caddy-dns/tencentcloud \
   --with github.com/caddy-dns/he \
