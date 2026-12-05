@@ -307,6 +307,89 @@ build_mysql() {
   cmake --install "${SRC_DIR}/_build"
 }
 
+build_minio() {
+  local go_arch
+  case "$(uname -m)" in
+    x86_64) go_arch="amd64" ;;
+    aarch64|arm64) go_arch="arm64" ;;
+    *) echo "Unsupported arch for minio: $(uname -m)" >&2; exit 1 ;;
+  esac
+  local go_ver="1.24.8"
+  local go_dir="/tmp/servbay-go"
+  rm -rf "${go_dir}" && mkdir -p "${go_dir}"
+  curl -fsSL "https://go.dev/dl/go${go_ver}.linux-${go_arch}.tar.gz" | tar -xz -C "${go_dir}"
+  mkdir -p "${DEST}/bin"
+  (
+    cd "${SRC_DIR}"
+    export PATH="${go_dir}/go/bin:${PATH}"
+    export CGO_ENABLED=0
+    export GOTOOLCHAIN=local
+    export GOPATH="/tmp/servbay-gopath"
+    export GOCACHE="/tmp/servbay-gocache"
+    local year
+    year="$(date +%Y)"
+    go build -trimpath \
+      -ldflags="-s -w -X github.com/minio/minio/cmd.Version=${VERSION} -X github.com/minio/minio/cmd.ReleaseTag=RELEASE.${VERSION} -X github.com/minio/minio/cmd.CommitID=SERVBAY-${VERSION} -X github.com/minio/minio/cmd.CopyrightYear=${year}" \
+      -o "${DEST}/bin/minio" .
+  )
+  chmod 0755 "${DEST}/bin/minio"
+}
+
+build_meilisearch() {
+  mkdir -p "${DEST}/bin"
+  (
+    unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH LD_LIBRARY_PATH
+    export RUSTUP_HOME="/tmp/servbay-rustup"
+    export CARGO_HOME="/tmp/servbay-cargo"
+    curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --default-toolchain stable --profile minimal
+    export PATH="${CARGO_HOME}/bin:${PATH}"
+    cd "${SRC_DIR}"
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+    cargo build --release --locked --bin meilisearch
+    cp -f target/release/meilisearch "${DEST}/bin/meilisearch"
+  )
+  chmod 0755 "${DEST}/bin/meilisearch"
+}
+
+build_mono() {
+  (
+    unset CPPFLAGS CFLAGS CXXFLAGS LDFLAGS
+    cd "${SRC_DIR}"
+    local stage_dir="${SRC_DIR}/_stage"
+    rm -rf "${stage_dir}"
+    ./configure \
+      --prefix="/opt/servbay/packages/${PACKAGE_ROOT}" \
+      --disable-nls \
+      --disable-silent-rules \
+      --with-mcs-docs=no
+    make -j"${JOBS}"
+    make DESTDIR="${stage_dir}" install
+    cp -a "${stage_dir}/opt/servbay/packages/${PACKAGE_ROOT}/." "${DEST}/"
+  )
+}
+
+build_typesense() {
+  local bazel_arch
+  case "$(uname -m)" in
+    x86_64) bazel_arch="amd64" ;;
+    aarch64|arm64) bazel_arch="arm64" ;;
+    *) echo "Unsupported arch for typesense: $(uname -m)" >&2; exit 1 ;;
+  esac
+  curl -fsSL -o /usr/local/bin/bazel \
+    "https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-${bazel_arch}"
+  chmod 0755 /usr/local/bin/bazel
+  mkdir -p "${DEST}/bin"
+  (
+    unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH LD_LIBRARY_PATH
+    cd "${SRC_DIR}"
+    bazel build --verbose_failures --jobs="${JOBS}" \
+      --define=TYPESENSE_VERSION="\"${VERSION}\"" \
+      //:typesense-server
+    cp -f bazel-bin/typesense-server "${DEST}/bin/typesense-server"
+  )
+  chmod 0755 "${DEST}/bin/typesense-server"
+}
+
 case "${PKG}" in
   nginx) build_nginx ;;
   redis) build_redis ;;
@@ -319,11 +402,17 @@ case "${PKG}" in
   php) build_php ;;
   mariadb) build_mariadb ;;
   mysql) build_mysql ;;
+  minio) build_minio ;;
+  meilisearch) build_meilisearch ;;
+  mono) build_mono ;;
+  typesense) build_typesense ;;
   *)
     echo "Unsupported Linux v2 source package: ${PKG}" >&2
     exit 1
     ;;
 esac
 
-strip_and_rewrite_origin "${DEST}"
+if [[ "${PKG}" != "minio" ]]; then
+  strip_and_rewrite_origin "${DEST}"
+fi
 echo "==> Staged Linux v2 source package ${PKG} ${VERSION} cleanly at ${DEST}"

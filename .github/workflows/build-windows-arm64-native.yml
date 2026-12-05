@@ -12,6 +12,9 @@ on:
           - mariadb
           - mysql
           - postgresql
+          - cloudflared
+          - minio
+          - meilisearch
       version:
         description: "Exact upstream package version (e.g. 1.29.0, 11.8.6, 8.4.5, 18.1)"
         required: true
@@ -260,6 +263,49 @@ jobs:
             New-Item -ItemType Directory -Force -Path "$inst\conf" | Out-Null
             Copy-Item (Join-Path $src "objs\nginx.exe") "$inst\nginx.exe" -Force
             Copy-Item (Join-Path $src "conf\*") "$inst\conf\" -Recurse -Force
+          }
+          elseif ($env:PKG_NAME -eq "cloudflared" -or $env:PKG_NAME -eq "minio") {
+            # Pure Go native Windows ARM64 build (CGO_ENABLED=0, PE 0xAA64)
+            $goVer = if ($env:PKG_NAME -eq "cloudflared") { "1.27.4" } else { "1.24.8" }
+            $goZip = Join-Path $PWD "work\go-arm64.zip"
+            $goRoot = Join-Path $PWD "work\go-toolchain"
+            Invoke-WebRequest -UseBasicParsing -Uri "https://go.dev/dl/go$goVer.windows-arm64.zip" -OutFile $goZip
+            Expand-Archive -Path $goZip -DestinationPath $goRoot -Force
+            $goBin = Join-Path $goRoot "go\bin\go.exe"
+            $env:CGO_ENABLED = "0"
+            $env:GOOS = "windows"
+            $env:GOARCH = "arm64"
+            $env:GOTOOLCHAIN = "local"
+            Push-Location $src
+            try {
+              if ($env:PKG_NAME -eq "cloudflared") {
+                & $goBin build -trimpath -ldflags="-s -w -X main.Version=$env:PKG_VERSION" -o "$inst\cloudflared.exe" ./cmd/cloudflared
+              } else {
+                $year = (Get-Date).Year
+                & $goBin build -trimpath -ldflags="-s -w -X github.com/minio/minio/cmd.Version=$env:PKG_VERSION -X github.com/minio/minio/cmd.ReleaseTag=RELEASE.$env:PKG_VERSION -X github.com/minio/minio/cmd.CommitID=SERVBAY-$env:PKG_VERSION -X github.com/minio/minio/cmd.CopyrightYear=$year" -o "$inst\minio.exe" .
+              }
+              if ($LASTEXITCODE -ne 0) { throw "$($env:PKG_NAME) Go ARM64 build failed" }
+            } finally {
+              Pop-Location
+            }
+          }
+          elseif ($env:PKG_NAME -eq "meilisearch") {
+            # Native Windows ARM64 Rust build (aarch64-pc-windows-msvc)
+            $rustupInit = Join-Path $PWD "work\rustup-init.exe"
+            Invoke-WebRequest -UseBasicParsing -Uri "https://win.rustup.rs/aarch64" -OutFile $rustupInit
+            & $rustupInit -y --default-host aarch64-pc-windows-msvc --default-toolchain stable --profile minimal
+            if ($LASTEXITCODE -ne 0) { throw "rustup install failed" }
+            $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+            $cmd = @"
+            call "$env:VCVARSALL" arm64
+            set PATH=$cargoBin;%PATH%
+            set CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+            cd /d "$src"
+            cargo build --release --locked --bin meilisearch || exit /b 1
+          "@
+            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "Meilisearch ARM64 build failed" }
+            Copy-Item (Join-Path $src "target\release\meilisearch.exe") "$inst\meilisearch.exe" -Force
           }
 
       - name: Verify 100% native PE 0xAA64 binaries

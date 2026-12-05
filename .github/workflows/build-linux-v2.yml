@@ -77,6 +77,7 @@ jobs:
   build-linux-v2:
     name: Build Linux v2 ${{ inputs.package }} ${{ inputs.version }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -221,7 +222,8 @@ jobs:
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
               dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build \
-                autoconf automake libtool pkgconfig bison flex perl rpcgen libtirpc-devel python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
+                autoconf automake libtool pkgconfig bison flex perl rpcgen libtirpc-devel git patch unzip zip curl \
+                python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
               source /opt/rh/gcc-toolset-12/enable
               ln -sf /usr/bin/python3.11 /usr/local/bin/python3
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r && patchelf --version
