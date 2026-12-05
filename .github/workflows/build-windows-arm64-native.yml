@@ -133,7 +133,7 @@ jobs:
             $sslArgs = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$env:OPENSSL_ARM64_ROOT`"" } else { "-DWITH_SSL=bundled" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
             cmake --install "$bld" || exit /b 1
           "@
