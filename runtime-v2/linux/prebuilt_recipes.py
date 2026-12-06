@@ -288,13 +288,41 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
 }
 
 
+SAFE_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _resolve_zulu_linux_openjdk_url(version: str, arch: str) -> str:
+    zulu_arch = "x64" if arch == "x86_64" else "aarch64"
+    api_url = (
+        "https://api.azul.com/metadata/v1/zulu/packages/"
+        f"?java_version={version}&os=linux_glibc&arch={zulu_arch}"
+        "&archive_type=tar.gz&java_package_type=jdk&javafx_bundled=false"
+        "&crac_supported=false&release_status=ga&availability_types=CA"
+        "&latest=true&page_size=10"
+    )
+    req = urllib.request.Request(api_url, headers={"User-Agent": "ServBay-Builder/2.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        items = json.loads(resp.read().decode("utf-8"))
+    for item in items:
+        jver = ".".join(str(x) for x in (item.get("java_version") or []))
+        if jver == version and item.get("download_url"):
+            return item["download_url"]
+    if items and items[0].get("download_url"):
+        return items[0]["download_url"]
+    raise ValueError(f"Unable to resolve Azul Zulu Linux glibc OpenJDK {version} ({arch})")
+
+
 def resolve_download_url(name: str, version: str, arch: str, *, override_url: Optional[str] = None) -> str:
     if name not in PREBUILT_SPECS:
         raise ValueError(f"Unsupported Linux prebuilt package: {name}")
     if arch not in ("x86_64", "arm64"):
         raise ValueError(f"Unsupported Linux arch: {arch}")
+    if not SAFE_VERSION_RE.fullmatch(version):
+        raise ValueError(f"Unsafe package version (only [A-Za-z0-9._-] allowed, no '+'): {version!r}")
     if override_url:
         return override_url
+    if name == "openjdk":
+        return _resolve_zulu_linux_openjdk_url(version, arch)
     return PREBUILT_SPECS[name].url_templates[arch].format(version=version)
 
 

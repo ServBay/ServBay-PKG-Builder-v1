@@ -120,6 +120,8 @@ def repack(source, identity, producer, minimum_os, output_dir, *, seven_zip=None
         raise ValueError("Expected an ordinary v2/windows package identity")
     if row["name"] not in SUPPORTED:
         raise ValueError("No ordinary Windows v2 mapping for this package")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", row["version"]):
+        raise ValueError(f"Unsafe package version (only [A-Za-z0-9._-] allowed, no '+'): {row['version']!r}")
     layout = package_layout.package_layout(row["name"], row["version"], os=row["os"], arch=row["arch"])
     required_source = {"path", "version", "sha256", "bytes"}
     if (not isinstance(source, dict) or not required_source <= set(source)

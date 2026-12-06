@@ -160,6 +160,8 @@ def pack_staged_linux_package(
     max_glibc: str = "2.28",
     runtime_common: Path | None = None,
 ):
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", version):
+        raise ValueError(f"Unsafe package version (only [A-Za-z0-9._-] allowed, no '+'): {version!r}")
     layout = package_layout.package_layout(name, version, os="linux", arch=arch)
     package_root = layout["package_root"]
     entrypoint = layout["entrypoint"]["path"]
