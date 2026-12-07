@@ -259,6 +259,7 @@ jobs:
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r && patchelf --version
               bash /work/runtime-v2/linux/source_recipes.sh "${0}" "${1}" /work/src-tree /work/staged
             ' "${PKG_NAME}" "${PKG_VERSION}"
+          sudo chown -R "$(id -u):$(id -g)" staged
 
       - name: Pack & ELF-verify schema-2 Linux artifact
         env:
