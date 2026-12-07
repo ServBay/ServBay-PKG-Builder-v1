@@ -10230,7 +10230,12 @@
       "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":1,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.1.33.1\"}": {
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
+      "last_collected_producer": {
+        "commit": "b7c15bb68e3ba62e5dbe8396f8b2efb09d5858b5",
+        "run_attempt": 1,
+        "run_id": "47770244392"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 1,
@@ -10241,16 +10246,7 @@
         "runtime_version": "v2",
         "version": "7.1.33.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T07:14:51+00:00",
-        "expires_at": "2026-12-07T15:14:51+00:00",
-        "producer": {
-          "commit": "b7c15bb68e3ba62e5dbe8396f8b2efb09d5858b5",
-          "run_attempt": 1,
-          "run_id": "47770244392"
-        }
-      },
-      "status": "discovered"
+      "status": "build-failed"
     },
     "{\"arch\":\"arm64\",\"build_revision\":1,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
       "consecutive_failures": 1,
@@ -21612,7 +21608,12 @@
       "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":1,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.1.33.1\"}": {
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
+      "last_collected_producer": {
+        "commit": "b7c15bb68e3ba62e5dbe8396f8b2efb09d5858b5",
+        "run_attempt": 1,
+        "run_id": "47770244392"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 1,
@@ -21623,16 +21624,7 @@
         "runtime_version": "v2",
         "version": "7.1.33.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T07:14:51+00:00",
-        "expires_at": "2026-12-07T15:14:51+00:00",
-        "producer": {
-          "commit": "b7c15bb68e3ba62e5dbe8396f8b2efb09d5858b5",
-          "run_attempt": 1,
-          "run_id": "47770244392"
-        }
-      },
-      "status": "discovered"
+      "status": "build-failed"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":1,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
       "consecutive_failures": 1,
