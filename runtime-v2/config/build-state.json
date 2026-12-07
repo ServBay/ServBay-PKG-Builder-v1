@@ -11005,7 +11005,12 @@
       "status": "build-failed"
     },
     "{\"arch\":\"arm64\",\"build_revision\":2,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.3.33.1\"}": {
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
+      "last_collected_producer": {
+        "commit": "97bc1862ebcf655994b38c1bea6ea9b78ac6fedc",
+        "run_attempt": 1,
+        "run_id": "47772191249"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 2,
@@ -11016,16 +11021,7 @@
         "runtime_version": "v2",
         "version": "7.3.33.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T07:29:33+00:00",
-        "expires_at": "2026-12-07T15:29:33+00:00",
-        "producer": {
-          "commit": "97bc1862ebcf655994b38c1bea6ea9b78ac6fedc",
-          "run_attempt": 1,
-          "run_id": "47772191249"
-        }
-      },
-      "status": "discovered"
+      "status": "build-failed"
     },
     "{\"arch\":\"arm64\",\"build_revision\":2,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.4.27\"}": {
       "consecutive_failures": 1,
@@ -22484,6 +22480,11 @@
     },
     "{\"arch\":\"x86_64\",\"build_revision\":2,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.3.33.1\"}": {
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "97bc1862ebcf655994b38c1bea6ea9b78ac6fedc",
+        "run_attempt": 1,
+        "run_id": "47772191249"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 2,
@@ -22493,15 +22494,6 @@
         "os": "macos",
         "runtime_version": "v2",
         "version": "7.3.33.1"
-      },
-      "reservation": {
-        "claimed_at": "2026-12-07T07:29:33+00:00",
-        "expires_at": "2026-12-07T15:29:33+00:00",
-        "producer": {
-          "commit": "97bc1862ebcf655994b38c1bea6ea9b78ac6fedc",
-          "run_attempt": 1,
-          "run_id": "47772191249"
-        }
       },
       "status": "discovered"
     },
