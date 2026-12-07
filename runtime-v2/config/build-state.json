@@ -25237,6 +25237,29 @@
       },
       "status": "build-failed"
     },
+    "{\"arch\":\"x86_64\",\"build_revision\":5,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.1.33.1\"}": {
+      "consecutive_failures": 0,
+      "record": {
+        "arch": "x86_64",
+        "build_revision": 5,
+        "build_type": "source",
+        "kind": "package",
+        "name": "php",
+        "os": "macos",
+        "runtime_version": "v2",
+        "version": "7.1.33.1"
+      },
+      "reservation": {
+        "claimed_at": "2026-12-07T09:09:39+00:00",
+        "expires_at": "2026-12-07T17:09:39+00:00",
+        "producer": {
+          "commit": "33bf12c6c1d03c9ffda85ff365baed362e4d6145",
+          "run_attempt": 1,
+          "run_id": "47787111105"
+        }
+      },
+      "status": "discovered"
+    },
     "{\"arch\":\"x86_64\",\"build_revision\":5,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.4.27\"}": {
       "consecutive_failures": 1,
       "last_collected_producer": {
