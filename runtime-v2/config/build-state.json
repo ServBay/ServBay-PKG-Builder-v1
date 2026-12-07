@@ -494,7 +494,22 @@
       "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"apcu\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.1.28\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:27Z",
+      "artifact_id": "16032008086",
+      "artifact_name": "pkg2-macos-arm64-php-extension-apcu-5.1.28-8.3",
+      "artifact_zip_sha256": "ed6d3cc09c25e78c43a8c8fb5f049955cb2846d678fbea98f2ad0090eabd1f7c",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "1a7a3202f6df82a9783167be4a5f7a13f1d1296cf8c7e9d1452ded34d78777d9",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -517,19 +532,25 @@
         "runtime_version": "v2",
         "version": "5.1.28"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"imagick\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.8.1\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:21Z",
+      "artifact_id": "16031534718",
+      "artifact_name": "pkg2-macos-arm64-php-extension-imagick-3.8.1-8.3",
+      "artifact_zip_sha256": "f7c73ce565a2859fcc2e26ccdf47e292d5c7031171cee2efd17aacdca7e348c9",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "82e13e22e0fe9c7c04013b89e731a2f85aed1824a9caa52696efc3d8c2e30d36",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -552,19 +573,25 @@
         "runtime_version": "v2",
         "version": "3.8.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"memcache\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.2\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:40Z",
+      "artifact_id": "16032047985",
+      "artifact_name": "pkg2-macos-arm64-php-extension-memcache-8.2-8.3",
+      "artifact_zip_sha256": "b368ffe35e0bef0bd435029afc38b41a44366b76d967d43e55b0dfc3cdb3a491",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "0ddfba6146b5439d5c67a251c1d983ddf71cfab3444a9684bd7d05f04ea55cc6",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -587,19 +614,25 @@
         "runtime_version": "v2",
         "version": "8.2"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"memcached\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.4.0\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:24Z",
+      "artifact_id": "16031669097",
+      "artifact_name": "pkg2-macos-arm64-php-extension-memcached-3.4.0-8.3",
+      "artifact_zip_sha256": "822bc20cb53e098c7dc5d07b2f47412637b4b98c16f99f811fea16d2d7f4e561",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "c8e02bfcfdd773f0ab441f596670ca9eecae73d0a80ea9a1fb685bf2fdf52ceb",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -622,19 +655,25 @@
         "runtime_version": "v2",
         "version": "3.4.0"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"mongodb\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"1.21.12\"}": {
+      "artifact_expires_at": "2026-12-14T05:26:49Z",
+      "artifact_id": "16032057358",
+      "artifact_name": "pkg2-macos-arm64-php-extension-mongodb-1.21.12-8.3",
+      "artifact_zip_sha256": "65594b4450ba43656d4962ec025e7f511da15cb59ab7a61c48f083560fff6b6f",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "df8477b2d8569d3a7acdc52e8bc5fe3b9b7c9d442bf6cf06b0d52d9670300094",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -657,19 +696,25 @@
         "runtime_version": "v2",
         "version": "1.21.12"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"pdo_sqlsrv\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.13.3\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:17Z",
+      "artifact_id": "16031583305",
+      "artifact_name": "pkg2-macos-arm64-php-extension-pdo_sqlsrv-5.13.3-8.3",
+      "artifact_zip_sha256": "c94dec7bfb75f81de4332e4e49e1034cf815a3e594351668a3d3e94dcbba8813",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "d9de807fe1b45816344934850de6af461e2dd13c713eeaef4c9e91b38f8cfa53",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -692,19 +737,25 @@
         "runtime_version": "v2",
         "version": "5.13.3"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"phalcon\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.23.0\"}": {
+      "artifact_expires_at": "2026-12-14T05:28:44Z",
+      "artifact_id": "16032287002",
+      "artifact_name": "pkg2-macos-arm64-php-extension-phalcon-5.23.0-8.3",
+      "artifact_zip_sha256": "bb48a0b0dc40a6e138af280b43eb2679680fb6df950b4c2651729061c7448c29",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "4548ab6f1218d610571115ca896341e1e72d700273513dba44661030f25b0f9d",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -727,19 +778,25 @@
         "runtime_version": "v2",
         "version": "5.23.0"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"redis\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"6.3.0\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:24Z",
+      "artifact_id": "16032595171",
+      "artifact_name": "pkg2-macos-arm64-php-extension-redis-6.3.0-8.3",
+      "artifact_zip_sha256": "70de17394dbb380fbfcf11165e76118cfc030cb174e8c030b46fff4d80b72675",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "e3ac09a54d1b4f0540a22fb1af5a45ec8b0389a03b800e5b84147ced9df40f9b",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -762,19 +819,25 @@
         "runtime_version": "v2",
         "version": "6.3.0"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"scws\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"1.2.4-pre\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:17Z",
+      "artifact_id": "16032246774",
+      "artifact_name": "pkg2-macos-arm64-php-extension-scws-1.2.4-pre-8.3",
+      "artifact_zip_sha256": "56f2fe8445edd5c0938bc765609c0237f9e6b29676716f4c8e1f280aa10a59c5",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "12dd9018650995517aad86e8df37fcf5c9cadca586aefdec3b46d8dc1cd9cc54",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -797,19 +860,25 @@
         "runtime_version": "v2",
         "version": "1.2.4-pre"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"sqlsrv\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.13.3\"}": {
+      "artifact_expires_at": "2026-12-14T05:24:42Z",
+      "artifact_id": "16032072665",
+      "artifact_name": "pkg2-macos-arm64-php-extension-sqlsrv-5.13.3-8.3",
+      "artifact_zip_sha256": "fc59fdaad43e654419a6f19a4a1883b78265681cbfb836884e2f2cf4659a0365",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "ee3c36ff750587f839d9e83992386224fbc1b33ae7ab12e92cc8bee68cfba493",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -832,19 +901,25 @@
         "runtime_version": "v2",
         "version": "5.13.3"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"swoole\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"6.2.4\"}": {
+      "artifact_expires_at": "2026-12-14T05:28:22Z",
+      "artifact_id": "16031154919",
+      "artifact_name": "pkg2-macos-arm64-php-extension-swoole-6.2.4-8.3",
+      "artifact_zip_sha256": "617bd26bb42ba08cca221deb3b5cb72db674f0abe6dc389761a2e441627e7962",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "953e111c5c7bb2ed57adf296a933f60ce38910aca903893bf4bdad9217688103",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -867,19 +942,25 @@
         "runtime_version": "v2",
         "version": "6.2.4"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"xdebug\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.5.3\"}": {
+      "artifact_expires_at": "2026-12-14T05:26:20Z",
+      "artifact_id": "16032251046",
+      "artifact_name": "pkg2-macos-arm64-php-extension-xdebug-3.5.3-8.3",
+      "artifact_zip_sha256": "ee00d0ab5060f8603477da5aaff3e95c8ce3707ea1d9f53b06c48ac9c4f1d16f",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "a8b76a39707e6a36a73f5716ec9e63f45e602cfb1f2ca79890cf1600eb360625",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -902,16 +983,7 @@
         "runtime_version": "v2",
         "version": "3.5.3"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20240924,NTS\",\"module_api\":20240924,\"zend_extension_api\":420240924,\"zend_extension_build\":\"API420240924,NTS\",\"zts\":false},\"series\":\"8.4\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"apcu\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.1.28\"}": {
       "artifact_expires_at": "2026-11-01T09:06:19Z",
@@ -6174,7 +6246,22 @@
       "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.3.36\"}": {
+      "artifact_expires_at": "2026-12-14T05:32:29Z",
+      "artifact_id": "16032741094",
+      "artifact_name": "pkg2-macos-arm64-package-php-8.3.36",
+      "artifact_zip_sha256": "c3d91ea9425860f11612f4df4c33614133de7d60b163d8b5fb3ba62c2465e718",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "bf7268ebba48d1ab61530c4c0b8e6ba86b97830d35aace7fac71c89671095a07",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -6185,16 +6272,7 @@
         "runtime_version": "v2",
         "version": "8.3.36"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:02:57+00:00",
-        "expires_at": "2026-12-07T13:02:57+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.4.27\"}": {
       "consecutive_failures": 1,
@@ -9851,7 +9929,22 @@
       "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"apcu\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.1.28\"}": {
+      "artifact_expires_at": "2026-12-14T05:25:07Z",
+      "artifact_id": "16032515249",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-apcu-5.1.28-8.3",
+      "artifact_zip_sha256": "7216c4f58766bac780b715824c791a9cb5d16acebffe005d8cabba78460840e6",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "298ceb20babbfb1a2095d02b1daaf247535a0dbae6c66eaf0edb563741f9c88e",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -9874,19 +9967,25 @@
         "runtime_version": "v2",
         "version": "5.1.28"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"imagick\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.8.1\"}": {
+      "artifact_expires_at": "2026-12-14T05:25:44Z",
+      "artifact_id": "16032425684",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-imagick-3.8.1-8.3",
+      "artifact_zip_sha256": "2766d871c2927db0f8096b34627fdffd52c267db7bc2b742ff4d6f8effbc9114",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "e9d61d78b7c020ceb8007c9b24a9a94f02dd3ced205a8f9b1e40178b850f3d3a",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -9909,19 +10008,25 @@
         "runtime_version": "v2",
         "version": "3.8.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"memcache\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.2\"}": {
+      "artifact_expires_at": "2026-12-14T05:26:11Z",
+      "artifact_id": "16032137068",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-memcache-8.2-8.3",
+      "artifact_zip_sha256": "d9e9cc3192f9f204326f9970d573f5043bf7417b92ecb70ae330314cb00d18c6",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "bb4cbc6a39d36f4c1875f791aa9035206f666b093cf104c80081ade326cc7c48",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -9944,19 +10049,25 @@
         "runtime_version": "v2",
         "version": "8.2"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"memcached\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.4.0\"}": {
+      "artifact_expires_at": "2026-12-14T05:26:24Z",
+      "artifact_id": "16032485881",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-memcached-3.4.0-8.3",
+      "artifact_zip_sha256": "d7fbb9d0e34998e0779882795c7bdd46f6ed4af307c4add7969e407666a926db",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "807e52847bdf7545ff167accd8019877751aab74be1fb25299e41a953e04b2d1",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -9979,19 +10090,25 @@
         "runtime_version": "v2",
         "version": "3.4.0"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"mongodb\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"1.21.12\"}": {
+      "artifact_expires_at": "2026-12-14T05:31:49Z",
+      "artifact_id": "16032836303",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-mongodb-1.21.12-8.3",
+      "artifact_zip_sha256": "73ed072745427c3367c51c3e415c1b48d3ee0c3a82dc3c52155a3fbd564cf4d7",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "fd4cb2eeb985b278a82bfd7bb937ae8dcfed448825f4cbcb101a7fb630b07627",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10014,19 +10131,25 @@
         "runtime_version": "v2",
         "version": "1.21.12"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"pdo_sqlsrv\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.13.3\"}": {
+      "artifact_expires_at": "2026-12-14T05:26:29Z",
+      "artifact_id": "16032485904",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-pdo_sqlsrv-5.13.3-8.3",
+      "artifact_zip_sha256": "63af2cbcdd8f1b8490362d39dca1ee3970ab2beb7260042ab0a2b2e5b525cf3f",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "99cbc0aaa277023c7aa567ae464a6e4c42e14f6b1fd0b9c09612df5e05a6de11",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10049,19 +10172,25 @@
         "runtime_version": "v2",
         "version": "5.13.3"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"phalcon\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.23.0\"}": {
+      "artifact_expires_at": "2026-12-14T05:29:39Z",
+      "artifact_id": "16032920533",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-phalcon-5.23.0-8.3",
+      "artifact_zip_sha256": "04c410d61b5fe038b85d84f2e8fcfd63f06de57db4b7bcf35d81d33024706121",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "80b7a5eb5d0f449e8d1b7f0604440f332b8f6a5f7c0237165bc3b65b989b707d",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10084,19 +10213,25 @@
         "runtime_version": "v2",
         "version": "5.23.0"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"redis\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"6.3.0\"}": {
+      "artifact_expires_at": "2026-12-14T05:25:58Z",
+      "artifact_id": "16032670727",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-redis-6.3.0-8.3",
+      "artifact_zip_sha256": "15e75d1da01794ae91ae6209a6acbcb0391378a8eafdb080e6bbe836a27e68a6",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "a224f75bbe680f43bd1e546eeab7b3562f87f2911b1a9b5863265e4803177404",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10119,19 +10254,25 @@
         "runtime_version": "v2",
         "version": "6.3.0"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"scws\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"1.2.4-pre\"}": {
+      "artifact_expires_at": "2026-12-14T05:25:42Z",
+      "artifact_id": "16032531176",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-scws-1.2.4-pre-8.3",
+      "artifact_zip_sha256": "fec51745f6feb922ca25fb48e19ce76e2ceff8bfa50eb7026bf9eb09db79a181",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "ccfff0a303b688c5973ed1433891a71357f251c2abed5a53f2121d63b20c54a9",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10154,19 +10295,25 @@
         "runtime_version": "v2",
         "version": "1.2.4-pre"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"sqlsrv\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.13.3\"}": {
+      "artifact_expires_at": "2026-12-14T05:25:20Z",
+      "artifact_id": "16031923640",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-sqlsrv-5.13.3-8.3",
+      "artifact_zip_sha256": "bf5a8089d4ccc80eaff4357e08738d655a9783866f7c495533503388b61ced7a",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "84e0694cf1735fddd09f1c4093d9ddbdc42f4cabe8fab21a929008d76843ac89",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10189,19 +10336,25 @@
         "runtime_version": "v2",
         "version": "5.13.3"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"swoole\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"6.2.4\"}": {
+      "artifact_expires_at": "2026-12-14T05:28:15Z",
+      "artifact_id": "16032691085",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-swoole-6.2.4-8.3",
+      "artifact_zip_sha256": "2a3ef115da131c1ba98b3d645002917a718bb827a1a0517e4d4a889a465585d4",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "d674d1293b77fb74a9ce52818eb7ac78702fb1277630c2f9aa56f694bf79de03",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10224,19 +10377,25 @@
         "runtime_version": "v2",
         "version": "6.2.4"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20230831,NTS\",\"module_api\":20230831,\"zend_extension_api\":420230831,\"zend_extension_build\":\"API420230831,NTS\",\"zts\":false},\"series\":\"8.3\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"xdebug\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.5.3\"}": {
+      "artifact_expires_at": "2026-12-14T05:26:36Z",
+      "artifact_id": "16032475984",
+      "artifact_name": "pkg2-macos-x86_64-php-extension-xdebug-3.5.3-8.3",
+      "artifact_zip_sha256": "3026de4ad341627d942b26c6afac1d53af25191d238316c0c4df488bc20cf8bc",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "3576ba17924412d7fa9e739ec0b2fc0f1b5aede6ad1284d424d560ee435adb30",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -10259,16 +10418,7 @@
         "runtime_version": "v2",
         "version": "3.5.3"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:22:31+00:00",
-        "expires_at": "2026-12-07T13:22:31+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20240924,NTS\",\"module_api\":20240924,\"zend_extension_api\":420240924,\"zend_extension_build\":\"API420240924,NTS\",\"zts\":false},\"series\":\"8.4\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"apcu\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"5.1.28\"}": {
       "artifact_expires_at": "2026-11-01T09:06:12Z",
@@ -15521,7 +15671,22 @@
       "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.3.36\"}": {
+      "artifact_expires_at": "2026-12-14T05:32:18Z",
+      "artifact_id": "16032571789",
+      "artifact_name": "pkg2-macos-x86_64-package-php-8.3.36",
+      "artifact_zip_sha256": "58e65359b2ee34386c3f98e63dad0541d06034f46bad2be22708ac927b5ab685",
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
+      "package_sha256": "751d8bdd9122364ba75437c95d272720856c243bca88e707f81c9e87a9fa1cfb",
+      "producer": {
+        "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+        "run_attempt": 1,
+        "run_id": "47753398317"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -15532,16 +15697,7 @@
         "runtime_version": "v2",
         "version": "8.3.36"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T05:02:57+00:00",
-        "expires_at": "2026-12-07T13:02:57+00:00",
-        "producer": {
-          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
-          "run_attempt": 1,
-          "run_id": "47753398317"
-        }
-      },
-      "status": "discovered"
+      "status": "build-ready"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.4.27\"}": {
       "consecutive_failures": 1,
