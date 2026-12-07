@@ -7497,7 +7497,12 @@
       "status": "discovered"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.3.33.1\"}": {
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
+      "last_collected_producer": {
+        "commit": "429c4495cadc7140de2cf4b52c39ba513ac4dda7",
+        "run_attempt": 1,
+        "run_id": "47767496848"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -7508,16 +7513,7 @@
         "runtime_version": "v2",
         "version": "7.3.33.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T06:54:34+00:00",
-        "expires_at": "2026-12-07T14:54:34+00:00",
-        "producer": {
-          "commit": "429c4495cadc7140de2cf4b52c39ba513ac4dda7",
-          "run_attempt": 1,
-          "run_id": "47767496848"
-        }
-      },
-      "status": "discovered"
+      "status": "build-failed"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.4.33.1\"}": {
       "artifact_expires_at": "2026-12-14T06:46:41Z",
@@ -18846,7 +18842,12 @@
       "status": "discovered"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.3.33.1\"}": {
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
+      "last_collected_producer": {
+        "commit": "429c4495cadc7140de2cf4b52c39ba513ac4dda7",
+        "run_attempt": 1,
+        "run_id": "47767496848"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -18857,16 +18858,7 @@
         "runtime_version": "v2",
         "version": "7.3.33.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T06:54:34+00:00",
-        "expires_at": "2026-12-07T14:54:34+00:00",
-        "producer": {
-          "commit": "429c4495cadc7140de2cf4b52c39ba513ac4dda7",
-          "run_attempt": 1,
-          "run_id": "47767496848"
-        }
-      },
-      "status": "discovered"
+      "status": "build-failed"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.4.33.1\"}": {
       "artifact_expires_at": "2026-12-14T06:46:40Z",
