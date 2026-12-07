@@ -6301,7 +6301,14 @@ build_php() {
         # Strip any MacOSX*.sdk/usr/lib search path so ServBay common/lib always wins over SDK stubs.
         if grep -qE 'MacOSX[^[:space:]]*\.sdk/usr/lib' Makefile 2>/dev/null; then
             log_message "INFO" "Removing SDK library path from Makefile to fix library search order..."
-            sed -i '' -E 's|-L[^[:space:]]*MacOSX[^[:space:]]*\.sdk/usr/lib([[:space:]]+|$)| |g; s|-Wl,-rpath,[^[:space:]]*MacOSX[^[:space:]]*\.sdk/usr/lib([[:space:]]+|$)| |g' Makefile
+            python3 -c '
+import pathlib, re
+p = pathlib.Path("Makefile")
+s = p.read_text()
+s2 = re.sub(r"(?:-L|-Wl,-rpath,)[^\s]*MacOSX[^\s]*\.sdk/usr/lib\b", "", s)
+assert s2 != s, "expected SDK library path replacement in Makefile"
+p.write_text(s2)
+' || return 1
         fi
     fi
 
