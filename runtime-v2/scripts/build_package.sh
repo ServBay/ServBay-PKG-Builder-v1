@@ -6152,17 +6152,17 @@ _get_php_build_config() {
     fi
 
     if [[ "$version_major" =~ ^(5.3|5.4|5.5|5.6|7.0|7.1|7.2|7.3)$ ]]; then
-        CFLAGS+=" -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1 -Wno-implicit-function-declaration"
+        CFLAGS+=" -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1 -DU_DISABLE_RENAMING=1 -Wno-implicit-function-declaration"
         export CFLAGS
         # ICU 76/77 需要 C++17 (std::enable_if_t, std::is_same_v 等)
         # -Wno-register: PHP 5.x 使用 register 关键字，在 C++17 中已废弃
-        CXXFLAGS+=" -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1 -std=c++17 -stdlib=libc++ -Wno-register"
+        CXXFLAGS+=" -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1 -DU_DISABLE_RENAMING=1 -std=c++17 -stdlib=libc++ -Wno-register"
         export CXXFLAGS
         CPPFLAGS+=" -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1"
         export CPPFLAGS
         # PHP 5.x/7.x 使用 IMAP with Kerberos，需要链接我们自编译的 gssapi_krb5 库（macOS GSS.framework 没有 gss_nt_service_name 符号）
         # -llzma: libzip 静态库需要 lzma
-        export LIBS="-lgssapi_krb5 -llzma -lzstd"
+        export LIBS="-lgssapi_krb5 -llzma -lzstd -lc++"
     fi
 
     # PHP 7.4 和 8.0 需要 C++17 来支持 ICU 76+ (std::is_same_v, std::enable_if_t 等)
@@ -6196,7 +6196,7 @@ _get_php_build_config() {
     # 编译器仍然通过 CFLAGS 中的 -isysroot 找到系统头文件，无需额外 -I 路径。
     if [[ "$version_major" =~ ^(5\.[3-6]|7\.[0-3])$ ]]; then
         export LDFLAGS="-Wl,-rpath -Wl,${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_STATIC_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_PACKAGE_FULL_PATH} -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET} -llzma -lzstd -lresolv"
-        export CPPFLAGS="-I${SERVBAY_STATIC_INCLUDE_PATH} -I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1"
+        export CPPFLAGS="-I${SERVBAY_STATIC_INCLUDE_PATH} -I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1 -DU_DISABLE_RENAMING=1"
     fi
 }
 
@@ -6473,7 +6473,7 @@ setup_package_build_environment() {
             # v1 portback: PHP 5.6-7.2 需要 BSD iconv stub 规避（macOS 的 libiconv
             # 与 PHP 的 --with-iconv-dir 探测不兼容），以及 tidy/ldap 的显式链接。
             export LIBS="${SERVBAY_COMMON_LIB_PATH}/libiconv.dylib ${SERVBAY_COMMON_LIB_PATH}/libtidy.dylib ${SERVBAY_COMMON_LIB_PATH}/libldap.dylib -lresolv"
-            export LIBS="-lgssapi_krb5 -llzma -lzstd"
+            export LIBS="-lgssapi_krb5 -llzma -lzstd -lc++"
         elif [[ "$version_major" =~ ^(7\.[34]|8\.0)$ ]]; then
             # Match the confirmed v1 Clang workaround for these source lines.
             # 7.3 与 7.4/8.0 是同一类 -O3 误编译：x86_64 上 cli/php 在 make
