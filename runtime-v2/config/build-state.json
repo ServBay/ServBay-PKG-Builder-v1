@@ -5203,6 +5203,15 @@
         "runtime_version": "v2",
         "version": "8.2.35"
       },
+      "reservation": {
+        "claimed_at": "2026-12-07T05:02:49+00:00",
+        "expires_at": "2026-12-07T13:02:49+00:00",
+        "producer": {
+          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+          "run_attempt": 1,
+          "run_id": "47753392928"
+        }
+      },
       "status": "discovered"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.3.36\"}": {
@@ -13564,6 +13573,15 @@
         "runtime_version": "v2",
         "version": "8.2.35"
       },
+      "reservation": {
+        "claimed_at": "2026-12-07T05:02:49+00:00",
+        "expires_at": "2026-12-07T13:02:49+00:00",
+        "producer": {
+          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+          "run_attempt": 1,
+          "run_id": "47753392928"
+        }
+      },
       "status": "discovered"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.3.36\"}": {
@@ -16602,6 +16620,11 @@
     },
     "{\"arch\":\"x86_64\",\"build_revision\":7,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"8.4.27\"}": {
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "f96ca2092817e26bfc1b6c2bfa92a0b95ed6d33d",
+        "run_attempt": 1,
+        "run_id": "40173846681"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 7,
@@ -16611,15 +16634,6 @@
         "os": "macos",
         "runtime_version": "v2",
         "version": "8.4.27"
-      },
-      "reservation": {
-        "claimed_at": "2026-10-25T07:43:37+00:00",
-        "expires_at": "2026-10-25T15:43:37+00:00",
-        "producer": {
-          "commit": "f96ca2092817e26bfc1b6c2bfa92a0b95ed6d33d",
-          "run_attempt": 1,
-          "run_id": "40173846681"
-        }
       },
       "status": "discovered"
     },
