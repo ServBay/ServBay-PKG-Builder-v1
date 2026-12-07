@@ -7470,7 +7470,12 @@
       "status": "discovered"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
+      "last_collected_producer": {
+        "commit": "f872633dfdc1dd975cf45a16cfc0a6c9c862692b",
+        "run_attempt": 1,
+        "run_id": "47768039732"
+      },
       "record": {
         "arch": "arm64",
         "build_revision": 0,
@@ -7481,16 +7486,7 @@
         "runtime_version": "v2",
         "version": "7.2.34.1"
       },
-      "reservation": {
-        "claimed_at": "2026-12-07T06:58:34+00:00",
-        "expires_at": "2026-12-07T14:58:34+00:00",
-        "producer": {
-          "commit": "f872633dfdc1dd975cf45a16cfc0a6c9c862692b",
-          "run_attempt": 1,
-          "run_id": "47768039732"
-        }
-      },
-      "status": "discovered"
+      "status": "build-failed"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.3.33.1\"}": {
       "consecutive_failures": 1,
@@ -18835,6 +18831,11 @@
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
       "consecutive_failures": 0,
+      "last_collected_producer": {
+        "commit": "f872633dfdc1dd975cf45a16cfc0a6c9c862692b",
+        "run_attempt": 1,
+        "run_id": "47768039732"
+      },
       "record": {
         "arch": "x86_64",
         "build_revision": 0,
@@ -18844,15 +18845,6 @@
         "os": "macos",
         "runtime_version": "v2",
         "version": "7.2.34.1"
-      },
-      "reservation": {
-        "claimed_at": "2026-12-07T06:58:34+00:00",
-        "expires_at": "2026-12-07T14:58:34+00:00",
-        "producer": {
-          "commit": "f872633dfdc1dd975cf45a16cfc0a6c9c862692b",
-          "run_attempt": 1,
-          "run_id": "47768039732"
-        }
       },
       "status": "discovered"
     },
