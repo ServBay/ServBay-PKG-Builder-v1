@@ -1,3 +1,4 @@
+import tempfile
 #!/usr/bin/env python3
 """Persistent public build state, independent of release registration."""
 
@@ -467,12 +468,18 @@ def github_state_store(repository, path, ref=None):
     def write_state(sha, state):
         payload = {"message": "chore: record macOS v2 build results", "branch": branch, "sha": sha,
                    "content": base64.b64encode((json.dumps(state, separators=(",", ":"), sort_keys=True) + "\n").encode()).decode()}
-        result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
-                                input=json.dumps(payload), capture_output=True, text=True)
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump(payload, handle)
+            payload_path = handle.name
+        try:
+            result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", payload_path],
+                                    capture_output=True, text=True)
+        finally:
+            Path(payload_path).unlink(missing_ok=True)
         if result.returncode:
             if "HTTP 409" in result.stderr:
                 raise StateConflict("The Builder ledger changed concurrently")
-            if "HTTP 403" in result.stderr or "HTTP 5" in result.stderr:
+            if any(tok in result.stderr for tok in ("HTTP 403", "HTTP 5", "unexpected end of JSON", "EOF", "connection reset", "timed out")):
                 raise LedgerTransient("The ledger write hit a retryable transport failure: " + result.stderr.strip()[:200])
             raise RuntimeError("Could not persist the Builder ledger with its repository token: " + result.stderr.strip()[:200])
 
