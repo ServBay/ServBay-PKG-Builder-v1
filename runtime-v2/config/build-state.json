@@ -493,6 +493,41 @@
       },
       "status": "build-ready"
     },
+    "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20240924,NTS\",\"module_api\":20240924,\"zend_extension_api\":420240924,\"zend_extension_build\":\"API420240924,NTS\",\"zts\":false},\"series\":\"8.4\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"swoole\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"6.2.4\"}": {
+      "consecutive_failures": 0,
+      "record": {
+        "arch": "arm64",
+        "build_revision": 0,
+        "host": {
+          "abi": {
+            "debug": false,
+            "extension_build": "API20240924,NTS",
+            "module_api": 20240924,
+            "zend_extension_api": 420240924,
+            "zend_extension_build": "API420240924,NTS",
+            "zts": false
+          },
+          "series": "8.4",
+          "type": "php"
+        },
+        "kind": "php-extension",
+        "name": "swoole",
+        "os": "macos",
+        "recipe_name": "swoole",
+        "runtime_version": "v2",
+        "version": "6.2.4"
+      },
+      "reservation": {
+        "claimed_at": "2026-12-07T05:15:35+00:00",
+        "expires_at": "2026-12-07T13:15:35+00:00",
+        "producer": {
+          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+          "run_attempt": 1,
+          "run_id": "47753403605"
+        }
+      },
+      "status": "discovered"
+    },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20240924,NTS\",\"module_api\":20240924,\"zend_extension_api\":420240924,\"zend_extension_build\":\"API420240924,NTS\",\"zts\":false},\"series\":\"8.4\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"xdebug\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.5.3\"}": {
       "artifact_expires_at": "2026-11-01T09:05:32Z",
       "artifact_id": "12593239934",
@@ -8890,6 +8925,41 @@
         "version": "6.2.3"
       },
       "status": "build-ready"
+    },
+    "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20240924,NTS\",\"module_api\":20240924,\"zend_extension_api\":420240924,\"zend_extension_build\":\"API420240924,NTS\",\"zts\":false},\"series\":\"8.4\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"swoole\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"6.2.4\"}": {
+      "consecutive_failures": 0,
+      "record": {
+        "arch": "x86_64",
+        "build_revision": 0,
+        "host": {
+          "abi": {
+            "debug": false,
+            "extension_build": "API20240924,NTS",
+            "module_api": 20240924,
+            "zend_extension_api": 420240924,
+            "zend_extension_build": "API420240924,NTS",
+            "zts": false
+          },
+          "series": "8.4",
+          "type": "php"
+        },
+        "kind": "php-extension",
+        "name": "swoole",
+        "os": "macos",
+        "recipe_name": "swoole",
+        "runtime_version": "v2",
+        "version": "6.2.4"
+      },
+      "reservation": {
+        "claimed_at": "2026-12-07T05:15:35+00:00",
+        "expires_at": "2026-12-07T13:15:35+00:00",
+        "producer": {
+          "commit": "77acb5de07e1527453d30afaf87ef7f8d10a852f",
+          "run_attempt": 1,
+          "run_id": "47753403605"
+        }
+      },
+      "status": "discovered"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":0,\"host\":{\"abi\":{\"debug\":false,\"extension_build\":\"API20240924,NTS\",\"module_api\":20240924,\"zend_extension_api\":420240924,\"zend_extension_build\":\"API420240924,NTS\",\"zts\":false},\"series\":\"8.4\",\"type\":\"php\"},\"kind\":\"php-extension\",\"name\":\"xdebug\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"3.5.3\"}": {
       "artifact_expires_at": "2026-11-01T09:06:28Z",
