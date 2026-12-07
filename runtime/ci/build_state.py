@@ -458,11 +458,15 @@ def github_state_store(repository, path, ref=None):
     def read_state():
         result = subprocess.run(["gh", "api", endpoint + f"?ref={branch}"], check=True, capture_output=True, text=True)
         remote = json.loads(result.stdout)
-        return remote["sha"], json.loads(base64.b64decode(remote["content"]))
+        encoded = remote.get("content") or ""
+        if not encoded:
+            blob = subprocess.run(["gh", "api", f"repos/{repository}/git/blobs/{remote['sha']}"], check=True, capture_output=True, text=True)
+            encoded = json.loads(blob.stdout)["content"]
+        return remote["sha"], json.loads(base64.b64decode(encoded))
 
     def write_state(sha, state):
         payload = {"message": "chore: record macOS v2 build results", "branch": branch, "sha": sha,
-                   "content": base64.b64encode((json.dumps(state, indent=2, sort_keys=True) + "\n").encode()).decode()}
+                   "content": base64.b64encode((json.dumps(state, separators=(",", ":"), sort_keys=True) + "\n").encode()).decode()}
         result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
                                 input=json.dumps(payload), capture_output=True, text=True)
         if result.returncode:
@@ -470,7 +474,7 @@ def github_state_store(repository, path, ref=None):
                 raise StateConflict("The Builder ledger changed concurrently")
             if "HTTP 403" in result.stderr or "HTTP 5" in result.stderr:
                 raise LedgerTransient("The ledger write hit a retryable transport failure: " + result.stderr.strip()[:200])
-            raise RuntimeError("Could not persist the Builder ledger with its repository token")
+            raise RuntimeError("Could not persist the Builder ledger with its repository token: " + result.stderr.strip()[:200])
 
     return read_state, write_state
 
