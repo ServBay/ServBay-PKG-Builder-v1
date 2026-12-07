@@ -6387,6 +6387,12 @@ p.write_text(s2)
     make install
     if [[ $? -ne 0 ]]; then log_message "ERROR" "PHP make install failed."; cd "$SERVBAY_BUILD_DIR"; return 1; fi
 
+    # PHP 5.3/5.4 make install creates an absolute symlink bin/phar -> ${prefix}/bin/phar.phar,
+    # which schema-2 archive verification rejects as an absolute/escaping symlink.
+    if [[ -L "${prefix}/bin/phar" && -f "${prefix}/bin/phar.phar" ]]; then
+        ln -snf phar.phar "${prefix}/bin/phar"
+    fi
+
     # 7.1 创建 PHP conf.d 目录（make install 不会自动创建）
     mkdir -p "${SERVBAY_ETC_PATH}/php/${version_major}/conf.d"
 
