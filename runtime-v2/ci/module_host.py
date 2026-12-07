@@ -197,13 +197,16 @@ def probe_php_host(prefix, expected_version, package_sha256, arch):
     includes = Path(_run([config, "--include-dir"]))
     _within(includes, prefix, "include-dir")
     info = _run([php, "-n", "-i"])
+    php_api = _define(includes / "main/php.h", "PHP_API_VERSION") if (includes / "main/php.h").is_file() else None
     module_api, zend_api = (_define(includes / "Zend" / name, key) for name, key in (
         ("zend_modules.h", "ZEND_MODULE_API_NO"), ("zend_extensions.h", "ZEND_EXTENSION_API_NO")))
+    if php_api is None:
+        php_api = module_api
     if any(_info_value(info, name) != str(expected) for name, expected in (
-            ("PHP API", module_api), ("PHP Extension", module_api), ("Zend Extension", zend_api))):
+            ("PHP API", php_api), ("PHP Extension", module_api), ("Zend Extension", zend_api))):
         raise ValueError("PHP headers and actual ordinary/Zend APIs differ")
     phpize_info = _run([phpize, "--version"])
-    for name, expected in (("PHP Api Version", module_api), ("Zend Module Api No", module_api), ("Zend Extension Api No", zend_api)):
+    for name, expected in (("PHP Api Version", php_api), ("Zend Module Api No", module_api), ("Zend Extension Api No", zend_api)):
         values = re.findall(r"^" + name + r":\s*([0-9]+)\s*$", phpize_info, re.M)
         if values != [str(expected)]:
             raise ValueError("Actual phpize host ABI differs: " + name)

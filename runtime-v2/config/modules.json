@@ -273,7 +273,7 @@
         "memcache": "4.0.5.2",
         "memcached": "3.4.0",
         "phalcon": "3.4.5",
-        "swoole": "4.6.0",
+        "swoole": "4.5.11",
         "mongodb": "1.11.1",
         "xdebug": "2.9.8",
         "scws": "1.2.4-pre",
