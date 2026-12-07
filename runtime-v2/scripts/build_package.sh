@@ -6194,7 +6194,7 @@ _get_php_build_config() {
     # 这导致链接器优先找到系统 libiconv（BSD 符号 _iconv）而非自编译的 GNU libiconv
     # （GNU 符号 _libiconv），从而产生 undefined symbol 错误。
     # 编译器仍然通过 CFLAGS 中的 -isysroot 找到系统头文件，无需额外 -I 路径。
-    if [[ "$version_major" =~ ^(5\.[3-6])$ ]]; then
+    if [[ "$version_major" =~ ^(5\.[3-6]|7\.[0-3])$ ]]; then
         export LDFLAGS="-Wl,-rpath -Wl,${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_STATIC_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_PACKAGE_FULL_PATH} -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET} -llzma -lzstd -lresolv"
         export CPPFLAGS="-I${SERVBAY_STATIC_INCLUDE_PATH} -I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1"
     fi
