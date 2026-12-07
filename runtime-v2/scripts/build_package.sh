@@ -6297,11 +6297,11 @@ build_php() {
     # 而非自编译的库（如 GNU libiconv、GNU readline），产生 undefined symbol 错误。
     # 编译器已通过 CFLAGS 中的 -isysroot 找到系统库，无需额外 -L 路径。
     if [[ "$version_major" =~ ^(5\.[3-6]|7\.[0-4])$ ]]; then
-        local sdk_usr_lib="${SDK_PATH}/usr/lib"
-        if grep -q "${sdk_usr_lib}" Makefile 2>/dev/null; then
+        # xml2-config emits unversioned MacOSX.sdk/usr/lib while SDK_PATH may be versioned (e.g. MacOSX26.5.sdk).
+        # Strip any MacOSX*.sdk/usr/lib search path so ServBay common/lib always wins over SDK stubs.
+        if grep -qE 'MacOSX[^[:space:]]*\.sdk/usr/lib' Makefile 2>/dev/null; then
             log_message "INFO" "Removing SDK library path from Makefile to fix library search order..."
-            sed -i '' "s|-L${sdk_usr_lib} ||g; s|-L${sdk_usr_lib}$||g" Makefile
-            sed -i '' "s|-Wl,-rpath,${sdk_usr_lib} ||g; s|-Wl,-rpath,${sdk_usr_lib}$||g" Makefile
+            sed -i '' -E 's|-L[^[:space:]]*MacOSX[^[:space:]]*\.sdk/usr/lib([[:space:]]+|$)| |g; s|-Wl,-rpath,[^[:space:]]*MacOSX[^[:space:]]*\.sdk/usr/lib([[:space:]]+|$)| |g' Makefile
         fi
     fi
 
