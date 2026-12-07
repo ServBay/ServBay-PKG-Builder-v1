@@ -7462,6 +7462,15 @@
         "runtime_version": "v2",
         "version": "7.1.33.1"
       },
+      "reservation": {
+        "claimed_at": "2026-12-07T07:04:36+00:00",
+        "expires_at": "2026-12-07T15:04:36+00:00",
+        "producer": {
+          "commit": "32ea6b33bab6b9b3c541e58c0f0071cf776c2202",
+          "run_attempt": 1,
+          "run_id": "47768863873"
+        }
+      },
       "status": "discovered"
     },
     "{\"arch\":\"arm64\",\"build_revision\":0,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
@@ -18801,6 +18810,15 @@
         "os": "macos",
         "runtime_version": "v2",
         "version": "7.1.33.1"
+      },
+      "reservation": {
+        "claimed_at": "2026-12-07T07:04:36+00:00",
+        "expires_at": "2026-12-07T15:04:36+00:00",
+        "producer": {
+          "commit": "32ea6b33bab6b9b3c541e58c0f0071cf776c2202",
+          "run_attempt": 1,
+          "run_id": "47768863873"
+        }
       },
       "status": "discovered"
     },
