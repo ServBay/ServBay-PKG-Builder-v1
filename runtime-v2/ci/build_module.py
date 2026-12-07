@@ -148,11 +148,15 @@ def build_module(record, host_archive, host_sha256, host_version, base_root, wor
             if any(dict(loaded).get(name) != version for name, version in bundled.items()):
                 raise ValueError("The actual bundled PHP module version differs from its explicit source")
             actual_version = next((version for name, version in loaded if name.lower() == record["name"].lower()), None)
-            # Some PHP modules report their own binding version instead of the
-            # library release version: scws's phpext reports "0.2.4" while the
-            # library is "1.2.4-pre". An explicit mapping bridges the two.
+            # Some PHP modules report a different PHP_EXTENSION_VERSION than their
+            # release tag: scws's phpext reports "0.2.4" for "1.2.4-pre", and
+            # upstream cphalcon v4.1.3 left PHP_PHALCON_VERSION at "4.1.2".
             MODULE_VERSION_OVERRIDES = {"scws": "0.2.4"}
-            expected_version = MODULE_VERSION_OVERRIDES.get(record["name"], record["version"])
+            MODULE_RELEASE_VERSION_OVERRIDES = {("phalcon", "4.1.3"): "4.1.2"}
+            expected_version = MODULE_RELEASE_VERSION_OVERRIDES.get(
+                (record["name"], record["version"]),
+                MODULE_VERSION_OVERRIDES.get(record["name"], record["version"]),
+            )
             expected_version = expected_version.removesuffix("-pre")
             if actual_version != expected_version and actual_version != record["version"]:
                 raise ValueError(f"The actual PHP module version {actual_version!r} differs from its expected {expected_version!r}")
