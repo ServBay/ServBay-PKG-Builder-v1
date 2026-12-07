@@ -11109,6 +11109,29 @@
       },
       "status": "build-failed"
     },
+    "{\"arch\":\"arm64\",\"build_revision\":3,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.1.33.1\"}": {
+      "consecutive_failures": 0,
+      "record": {
+        "arch": "arm64",
+        "build_revision": 3,
+        "build_type": "source",
+        "kind": "package",
+        "name": "php",
+        "os": "macos",
+        "runtime_version": "v2",
+        "version": "7.1.33.1"
+      },
+      "reservation": {
+        "claimed_at": "2026-12-07T07:45:03+00:00",
+        "expires_at": "2026-12-07T15:45:03+00:00",
+        "producer": {
+          "commit": "601e611057b5b1929295a1f3651c20e3c830a58f",
+          "run_attempt": 1,
+          "run_id": "47774337135"
+        }
+      },
+      "status": "discovered"
+    },
     "{\"arch\":\"arm64\",\"build_revision\":3,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
       "consecutive_failures": 0,
       "record": {
@@ -22634,6 +22657,29 @@
         "version": "5.7.44"
       },
       "status": "build-failed"
+    },
+    "{\"arch\":\"x86_64\",\"build_revision\":3,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.1.33.1\"}": {
+      "consecutive_failures": 0,
+      "record": {
+        "arch": "x86_64",
+        "build_revision": 3,
+        "build_type": "source",
+        "kind": "package",
+        "name": "php",
+        "os": "macos",
+        "runtime_version": "v2",
+        "version": "7.1.33.1"
+      },
+      "reservation": {
+        "claimed_at": "2026-12-07T07:45:03+00:00",
+        "expires_at": "2026-12-07T15:45:03+00:00",
+        "producer": {
+          "commit": "601e611057b5b1929295a1f3651c20e3c830a58f",
+          "run_attempt": 1,
+          "run_id": "47774337135"
+        }
+      },
+      "status": "discovered"
     },
     "{\"arch\":\"x86_64\",\"build_revision\":3,\"kind\":\"package\",\"name\":\"php\",\"os\":\"macos\",\"runtime_version\":\"v2\",\"version\":\"7.2.34.1\"}": {
       "consecutive_failures": 0,
