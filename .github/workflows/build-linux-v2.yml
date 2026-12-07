@@ -288,6 +288,10 @@ jobs:
               "run_attempt": int(os.environ["RUN_ATTEMPT"]),
           }))
           PY
+          extra_pack_args=()
+          if [[ "${PKG_NAME}" == "php" ]]; then
+            extra_pack_args+=(--bundle-default-php-modules)
+          fi
           python3 runtime-v2/linux/build_linux_pkg.py \
             --staged-root staged \
             --name "${PKG_NAME}" \
@@ -298,7 +302,20 @@ jobs:
             --base-json base.json \
             --source-json source.json \
             --runtime-common "${SERVBAY_BASE_FULL_PATH}/packages/common" \
-            --output-dir out
+            --output-dir out \
+            "${extra_pack_args[@]}"
+          if [[ "${PKG_NAME}" == "php" ]]; then
+            series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
+            ext_dir="$(find "staged/php/${series}/lib/php/extensions" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+            ln -sfn "${SERVBAY_BASE_FULL_PATH}/packages/common" staged/common
+            loaded="$(unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -d "extension_dir=${ext_dir}" -d extension=memcache.so -d extension=memcached.so -d extension=redis.so -m 2>&1)"
+            rm -f staged/common
+            echo "${loaded}"
+            echo "${loaded}" | grep -qi "Unable to load" && { echo "::error::Default PECL extension failed to load!" >&2; exit 1; }
+            for mod in memcache memcached redis; do
+              echo "${loaded}" | grep -qx "${mod}" || { echo "::error::Missing loaded default module: ${mod}" >&2; exit 1; }
+            done
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
