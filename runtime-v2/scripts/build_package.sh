@@ -3853,7 +3853,7 @@ build_git() {
     fi
 
     log_message "INFO" "Compiling Git ${version} (with RUNTIME_PREFIX=YesPlease)..."
-    make -j${CPU_NUMBER} RUNTIME_PREFIX=YesPlease NO_RUST=1 CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
+    make -j${CPU_NUMBER} RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_RUST=1 CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Git 'make' failed."
         cd "$SERVBAY_BUILD_DIR"
@@ -3861,7 +3861,7 @@ build_git() {
     fi
 
     log_message "INFO" "Installing Git ${version}..."
-    make install RUNTIME_PREFIX=YesPlease NO_RUST=1
+    make install RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_RUST=1
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Git 'make install NO_RUST=1' failed."
         cd "$SERVBAY_BUILD_DIR"
@@ -4345,6 +4345,13 @@ build_ruby() {
     if [[ "$version_major" == "3.0" ]] && [[ -f "$maybe_unused_h" ]]; then
         log_message "INFO" "Patching ${maybe_unused_h}: disable [[maybe_unused]] for C mode"
         sed -i '' 's/RBIMPL_HAS_C_ATTRIBUTE(maybe_unused)/0 \/* patched: force __attribute__((unused)) *\//' "$maybe_unused_h"
+    fi
+
+    # Ruby 3.0/3.1 ext/socket/extconf.rb hardcodes /usr/include/netinet6/in6.h,
+    # which does not exist on modern macOS SDKs (headers live under $SDK_PATH).
+    if [[ -f ext/socket/extconf.rb ]] && grep -q '/usr/include/netinet6/in6.h' ext/socket/extconf.rb; then
+        log_message "INFO" "Patching ext/socket/extconf.rb: /usr/include/netinet6/in6.h -> ${SDK_PATH}/usr/include/netinet6/in6.h"
+        sed -i '' "s|/usr/include/netinet6/in6.h|${SDK_PATH}/usr/include/netinet6/in6.h|g" ext/socket/extconf.rb
     fi
 
     # Ruby's configure validates LDFLAGS by linking a test program. The global
