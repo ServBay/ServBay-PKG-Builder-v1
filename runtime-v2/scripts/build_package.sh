@@ -1818,14 +1818,43 @@ _create_symlinks() {
         fi
     done
 
-    # Create links in top-level bin directory
-    for link_info in "${bin_symlinks[@]}"; do
-        local target_path=${link_info%%:*}
-        local source_path=${link_info#*:}
-        if [[ -e "${source_path}" ]] && [[ ! -e "${target_path}" ]]; then
-            ln -sf "${source_path}" "${target_path}"
-        fi
-    done
+    # Create links in top-level bin directory (evaluated relative to $bin_dir)
+    (
+        cd "$bin_dir" || exit 1
+        for link_info in "${bin_symlinks[@]}"; do
+            local target_path=${link_info%%:*}
+            local source_path=${link_info#*:}
+            if [[ -e "${source_path}" ]] && [[ ! -e "${target_path}" ]]; then
+                ln -sf "${source_path}" "${target_path}"
+            fi
+        done
+    ) || return 1
+
+    # Convert any absolute symlinks inside ${base_dir} pointing back into ${base_dir}
+    # (such as bin/python3.X and IDLE.app/Contents/MacOS/Python from make altinstall)
+    # into relative symlinks so the package is relocatable out of the box.
+    python3 - "$base_dir" <<'PY'
+import os, sys
+base = os.path.realpath(sys.argv[1])
+raw_base = sys.argv[1].rstrip("/")
+for dirpath, dirnames, filenames in os.walk(base):
+    for name in filenames + dirnames:
+        p = os.path.join(dirpath, name)
+        if not os.path.islink(p):
+            continue
+        target = os.readlink(p)
+        if not os.path.isabs(target):
+            continue
+        if target.startswith(raw_base + "/"):
+            abs_target = os.path.join(base, target[len(raw_base) + 1:])
+        elif target.startswith(base + "/"):
+            abs_target = target
+        else:
+            continue
+        rel = os.path.relpath(abs_target, dirpath)
+        os.unlink(p)
+        os.symlink(rel, p)
+PY
 }
 
 ###
@@ -3823,8 +3852,8 @@ build_git() {
         return 1
     fi
 
-    log_message "INFO" "Compiling Git ${version}..."
-    make -j${CPU_NUMBER} NO_RUST=1 CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
+    log_message "INFO" "Compiling Git ${version} (with RUNTIME_PREFIX=YesPlease)..."
+    make -j${CPU_NUMBER} RUNTIME_PREFIX=YesPlease NO_RUST=1 CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Git 'make' failed."
         cd "$SERVBAY_BUILD_DIR"
@@ -3832,12 +3861,24 @@ build_git() {
     fi
 
     log_message "INFO" "Installing Git ${version}..."
-    make install NO_RUST=1
+    make install RUNTIME_PREFIX=YesPlease NO_RUST=1
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Git 'make install NO_RUST=1' failed."
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
+
+    # Verify Git RUNTIME_PREFIX works from a relocated directory
+    local _git_probe_dir=$(mktemp -d)
+    cp -R "${prefix}" "${_git_probe_dir}/git"
+    local _probe_exec_path=$("${_git_probe_dir}/git/bin/git" --exec-path)
+    rm -rf "${_git_probe_dir}"
+    if [[ "${_probe_exec_path}" != *"/${_git_probe_dir:t}/git/libexec/git-core" ]]; then
+        log_message "ERROR" "Git RUNTIME_PREFIX verification failed: --exec-path returned '${_probe_exec_path}'"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+    log_message "INFO" "Verified Git RUNTIME_PREFIX: relocated --exec-path resolves dynamically (${_probe_exec_path})"
 
     # Clean up documentation
     log_message "INFO" "Cleaning up documentation..."

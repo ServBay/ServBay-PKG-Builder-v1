@@ -187,8 +187,8 @@ build_git() {
     --with-zlib="${COMMON}" \
     --with-libpcre2="${COMMON}" \
     --without-tcltk
-  make -j"${JOBS}" NO_GETTEXT=1 NO_RUST=1
-  make NO_GETTEXT=1 NO_RUST=1 install
+  make -j"${JOBS}" RUNTIME_PREFIX=YesPlease NO_GETTEXT=1 NO_RUST=1
+  make RUNTIME_PREFIX=YesPlease NO_GETTEXT=1 NO_RUST=1 install
 }
 
 build_python() {
