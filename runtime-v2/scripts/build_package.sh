@@ -3402,7 +3402,7 @@ build_ollama() {
         # 这里按 Ollama 自己的 14.0 基线重钉这三个变量；禁止引入 BUILD_MACOS_TARGET。
         export CFLAGS="-isysroot ${SDK_PATH} -Qunused-arguments -mmacosx-version-min=${macos_min} ${BUILD_CPU_ARCH}"
         export CXXFLAGS="${CFLAGS} -Wno-enum-constexpr-conversion"
-        export LDFLAGS="-isysroot ${SDK_PATH} -mmacosx-version-min=${macos_min} ${BUILD_CPU_ARCH}"
+        export LDFLAGS="-isysroot ${SDK_PATH} -Wl,-headerpad_max_install_names -mmacosx-version-min=${macos_min} ${BUILD_CPU_ARCH}"
 
         # Prepare the pinned native sources once, mirroring the upstream Darwin
         # superbuild with the backends we actually build below.
@@ -6195,7 +6195,7 @@ _get_php_build_config() {
     # （GNU 符号 _libiconv），从而产生 undefined symbol 错误。
     # 编译器仍然通过 CFLAGS 中的 -isysroot 找到系统头文件，无需额外 -I 路径。
     if [[ "$version_major" =~ ^(5\.[3-6]|7\.[0-3])$ ]]; then
-        export LDFLAGS="-Wl,-rpath -Wl,${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_STATIC_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_PACKAGE_FULL_PATH} -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET} -llzma -lzstd -lresolv"
+        export LDFLAGS="-Wl,-headerpad_max_install_names -Wl,-rpath -Wl,${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_STATIC_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_PACKAGE_FULL_PATH} -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET} -llzma -lzstd -lresolv"
         export CPPFLAGS="-I${SERVBAY_STATIC_INCLUDE_PATH} -I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include -fstack-protector-strong -fno-strict-aliasing -DUSING_ICU_NAMESPACE=1 -DU_DEFINE_FALSE_AND_TRUE=1 -DU_DISABLE_RENAMING=1"
     fi
 }
@@ -6440,7 +6440,7 @@ setup_package_build_environment() {
     # - SERVBAY_COMMON_LIB_PATH 放在后面，用于动态库 (.dylib)
     export CFLAGS="-isysroot ${SDK_PATH} -Qunused-arguments -O3 -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET}"
     # LDFLAGS 需要包含静态库依赖的额外库：lzma, zstd (用于 libzip), resolv (用于 DNS)
-    export LDFLAGS="-isysroot ${SDK_PATH} -Wl,-rpath -Wl,${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_STATIC_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_PACKAGE_FULL_PATH} -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET} -llzma -lzstd -lresolv"
+    export LDFLAGS="-isysroot ${SDK_PATH} -Wl,-headerpad_max_install_names -Wl,-rpath -Wl,${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_STATIC_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_PACKAGE_FULL_PATH} -mmacosx-version-min=${BUILD_OS_MIN_VERSION} ${BUILD_CPU_ARCH} ${BUILD_MACOS_TARGET} -llzma -lzstd -lresolv"
     export CPPFLAGS="-I${SDK_PATH}/usr/include -I${SERVBAY_STATIC_INCLUDE_PATH} -I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include"
     # brew gdbm 的 ndbm 头（python _dbmmodule 等消费方）：-isysroot 会抑制
     # /usr/local/include 的默认搜索，而两个 runner 的 brew 前缀不同（arm64=
