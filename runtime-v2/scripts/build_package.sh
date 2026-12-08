@@ -1830,6 +1830,13 @@ _create_symlinks() {
         done
     ) || return 1
 
+    # Expose top-level lib -> Python.framework/Versions/${version_major}/lib so CPython's
+    # getpath.py (notably 3.13) resolves exec_prefix/lib-dynload dynamically when invoked
+    # via the top-level bin/python3 symlink after relocating away from /Applications/ServBay.
+    if [[ -d "${base_dir}/Python.framework/Versions/${version_major}/lib" ]] && [[ ! -e "${base_dir}/lib" ]]; then
+        ln -sfn "Python.framework/Versions/${version_major}/lib" "${base_dir}/lib"
+    fi
+
     # Convert any absolute symlinks inside ${base_dir} pointing back into ${base_dir}
     # (such as bin/python3.X and IDLE.app/Contents/MacOS/Python from make altinstall)
     # into relative symlinks so the package is relocatable out of the box.
