@@ -4351,7 +4351,7 @@ build_ruby() {
     # (for hdr = "netinet6/in6.h"), which does not exist on modern macOS SDKs.
     if [[ -f ext/socket/extconf.rb ]] && grep -q '"/usr/include/' ext/socket/extconf.rb; then
         log_message "INFO" "Patching ext/socket/extconf.rb: /usr/include/ -> ${SDK_PATH}/usr/include/"
-        sed -i '' "s|"/usr/include/|"${SDK_PATH}/usr/include/|g" ext/socket/extconf.rb
+        sed -i '' "s|\"/usr/include/|\"${SDK_PATH}/usr/include/|g" ext/socket/extconf.rb
     fi
 
     # Ruby's configure validates LDFLAGS by linking a test program. The global
