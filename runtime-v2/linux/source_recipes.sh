@@ -648,11 +648,14 @@ from pathlib import Path
 dest = Path(sys.argv[1]).resolve()
 prefix = f"#!{dest}/bin/"
 rewritten = 0
+candidates = []
 for sub in ("bin", "sbin"):
     d = dest / sub
-    if not d.is_dir():
-        continue
-    for p in sorted(d.iterdir()):
+    if d.is_dir():
+        candidates.extend(sorted(d.iterdir()))
+candidates.extend(sorted(dest.glob("lib/python*/config-*/python-config.py")))
+for p in candidates:
+    if True:
         if p.is_symlink() or not p.is_file():
             continue
         try:
@@ -674,10 +677,11 @@ for sub in ("bin", "sbin"):
         parts = tail.split(None, 1)
         interp = parts[0]
         extra = (" " + parts[1]) if len(parts) > 1 else ""
+        rel_interp = os.path.relpath(dest / "bin" / interp, p.parent)
         if interp.startswith("python"):
-            header = f"#!/bin/sh\n'''exec' \"$(dirname \"$0\")/{interp}\"{extra} \"$0\" \"$@\"\n' '''"
+            header = f"#!/bin/sh\n'''exec' \"$(dirname \"$0\")/{rel_interp}\"{extra} \"$0\" \"$@\"\n' '''"
         elif interp.startswith("ruby"):
-            header = f"#!/bin/sh\nexec \"$(dirname \"$0\")/{interp}\"{extra} -x \"$0\" \"$@\"\n#!ruby"
+            header = f"#!/bin/sh\nexec \"$(dirname \"$0\")/{rel_interp}\"{extra} -x \"$0\" \"$@\"\n#!ruby"
         else:
             header = f"#!/usr/bin/env {interp}{extra}"
         mode = p.stat().st_mode
