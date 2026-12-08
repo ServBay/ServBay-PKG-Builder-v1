@@ -206,11 +206,8 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
-            if (Test-Path "$pgDeps\bin\*.dll") {
-              Copy-Item "$pgDeps\bin\*.dll" "$inst\bin\" -Force
-            }
-            & "$inst\bin\initdb.exe" --version
-            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 initdb.exe smoke test failed" }
+            & "$inst\bin\mysqld.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 mysqld.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "postgresql") {
             # PG 16-19 via Meson + Ninja + MSVC ARM64 (2 verified patches: msvc_gendef.pl + s_lock.h)
@@ -322,6 +319,13 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
+            if (Test-Path "$pgDeps\bin\*.dll") {
+              Copy-Item "$pgDeps\bin\*.dll" "$inst\bin\" -Force
+            }
+            & "$inst\bin\postgres.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 postgres.exe smoke test failed (missing runtime DLL?)" }
+            & "$inst\bin\initdb.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 initdb.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "nginx") {
             # Verified 2 minimal patches for Nginx ARM64 + PCRE2 10.45 + zlib 1.3.1 + OpenSSL 3.5.0
