@@ -208,6 +208,18 @@ build_python() {
 }
 
 build_ruby() {
+  local yaml_tmp
+  yaml_tmp="$(mktemp -d)"
+  (
+    cd "${yaml_tmp}"
+    curl -fsSL "https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz" -o yaml-0.2.5.tar.gz
+    echo "c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4  yaml-0.2.5.tar.gz" | sha256sum -c -
+    tar -xzf yaml-0.2.5.tar.gz
+    cd yaml-0.2.5
+    ./configure --prefix="${yaml_tmp}/prefix" --enable-static --disable-shared CFLAGS="-O2 -fPIC"
+    make -j"${JOBS}"
+    make install
+  )
   cd "${SRC_DIR}"
   ./configure \
     --prefix="${DEST}" \
@@ -215,9 +227,14 @@ build_ruby() {
     --enable-load-relative \
     --disable-install-doc \
     --with-openssl-dir="${OPENSSL_PREFIX}" \
+    --with-libyaml-dir="${yaml_tmp}/prefix" \
     --with-opt-dir="${COMMON}"
   make -j"${JOBS}"
   make install
+  rm -rf "${yaml_tmp}"
+  LD_LIBRARY_PATH="${DEST}/lib:${COMMON}/lib:${OPENSSL_PREFIX}/lib" \
+    "${DEST}/bin/ruby" -rrbconfig -rrubygems -ropenssl -rpsych -rsocket \
+    -e 'puts "LINUX_RUBY_VERIFY_OK #{RUBY_VERSION} openssl=#{OpenSSL::OPENSSL_VERSION} psych=#{Psych::VERSION}"'
 }
 
 build_apache() {
