@@ -88,8 +88,10 @@ for dirpath, _, names in os.walk(str(scan_root)):
             cands = []
             if ".so" in p.name:
                 cands.append("$ORIGIN")
-            if p.parent.name in ("bin", "sbin") and (p.parent.parent / "lib").is_dir():
-                cands.append("$ORIGIN/../lib")
+            for sub in ("lib", "lib/private", "lib64"):
+                sub_dir = scan_root / sub
+                if sub_dir.is_dir():
+                    cands.append(rel_origin(p.parent, sub_dir))
             rel_common = rel_origin(p.parent, common_lib)
             rel_openssl = rel_origin(p.parent, openssl_lib)
             cands.append(rel_common)
@@ -618,4 +620,55 @@ esac
 if [[ "${PKG}" != "minio" && "${PKG}" != "caddy" ]]; then
   strip_and_rewrite_origin "${DEST}"
 fi
+
+# Rewrite temporary staging shebangs (e.g. #!/work/staged/python/3.13/bin/python3.13 or
+# #!/work/staged/ruby/3.4/bin/ruby) into relocatable sibling-exec headers so pip3/gem/bundle
+# work from any installation root without hardcoded staging paths.
+python3 - "${DEST}" <<'PY'
+import os, sys
+from pathlib import Path
+
+dest = Path(sys.argv[1]).resolve()
+prefix = f"#!{dest}/bin/"
+rewritten = 0
+for sub in ("bin", "sbin"):
+    d = dest / sub
+    if not d.is_dir():
+        continue
+    for p in sorted(d.iterdir()):
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            raw = p.read_bytes()
+        except OSError:
+            continue
+        if not raw.startswith(b"#!"):
+            continue
+        nl = raw.find(b"\n")
+        first_raw = raw if nl == -1 else raw[:nl]
+        rest = b"" if nl == -1 else raw[nl:]
+        try:
+            first = first_raw.decode("utf-8").rstrip("\r")
+        except UnicodeDecodeError:
+            continue
+        if not first.startswith(prefix):
+            continue
+        tail = first[len(prefix):].strip()
+        parts = tail.split(None, 1)
+        interp = parts[0]
+        extra = (" " + parts[1]) if len(parts) > 1 else ""
+        if interp.startswith("python"):
+            header = f"#!/bin/sh\n'''exec' \"$(dirname \"$0\")/{interp}\"{extra} \"$0\" \"$@\"\n' '''"
+        elif interp.startswith("ruby"):
+            header = f"#!/bin/sh\nexec \"$(dirname \"$0\")/{interp}\"{extra} -x \"$0\" \"$@\"\n#!ruby"
+        else:
+            header = f"#!/usr/bin/env {interp}{extra}"
+        mode = p.stat().st_mode
+        p.write_bytes(header.encode("utf-8") + rest)
+        os.chmod(str(p), mode)
+        rewritten += 1
+if rewritten:
+    print(f"Rewrote {rewritten} staged script shebang(s) under {dest}")
+PY
+
 echo "==> Staged Linux v2 source package ${PKG} ${VERSION} cleanly at ${DEST}"
