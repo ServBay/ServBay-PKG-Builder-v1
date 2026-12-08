@@ -88,7 +88,7 @@ for dirpath, _, names in os.walk(str(scan_root)):
             cands = []
             if ".so" in p.name:
                 cands.append("$ORIGIN")
-            for sub in ("lib", "lib/private", "lib64"):
+            for sub in ("lib", "lib/private", "lib/mysqlrouter/private", "lib64"):
                 sub_dir = scan_root / sub
                 if sub_dir.is_dir():
                     cands.append(rel_origin(p.parent, sub_dir))
