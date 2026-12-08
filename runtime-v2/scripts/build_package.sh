@@ -4347,11 +4347,11 @@ build_ruby() {
         sed -i '' 's/RBIMPL_HAS_C_ATTRIBUTE(maybe_unused)/0 \/* patched: force __attribute__((unused)) *\//' "$maybe_unused_h"
     fi
 
-    # Ruby 3.0/3.1 ext/socket/extconf.rb hardcodes /usr/include/netinet6/in6.h,
-    # which does not exist on modern macOS SDKs (headers live under $SDK_PATH).
-    if [[ -f ext/socket/extconf.rb ]] && grep -q '/usr/include/netinet6/in6.h' ext/socket/extconf.rb; then
-        log_message "INFO" "Patching ext/socket/extconf.rb: /usr/include/netinet6/in6.h -> ${SDK_PATH}/usr/include/netinet6/in6.h"
-        sed -i '' "s|/usr/include/netinet6/in6.h|${SDK_PATH}/usr/include/netinet6/in6.h|g" ext/socket/extconf.rb
+    # Ruby 3.0/3.1 ext/socket/extconf.rb hardcodes File.read("/usr/include/#{hdr}")
+    # (for hdr = "netinet6/in6.h"), which does not exist on modern macOS SDKs.
+    if [[ -f ext/socket/extconf.rb ]] && grep -q '"/usr/include/' ext/socket/extconf.rb; then
+        log_message "INFO" "Patching ext/socket/extconf.rb: /usr/include/ -> ${SDK_PATH}/usr/include/"
+        sed -i '' "s|"/usr/include/|"${SDK_PATH}/usr/include/|g" ext/socket/extconf.rb
     fi
 
     # Ruby's configure validates LDFLAGS by linking a test program. The global
