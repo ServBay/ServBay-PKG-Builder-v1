@@ -210,6 +210,7 @@ build_ruby() {
   ./configure \
     --prefix="${DEST}" \
     --enable-shared \
+    --enable-load-relative \
     --disable-install-doc \
     --with-openssl-dir="${OPENSSL_PREFIX}" \
     --with-opt-dir="${COMMON}"

@@ -4318,7 +4318,7 @@ build_ruby() {
     log_message "INFO" "Configuring Ruby..."
     # Add the just-built libyaml to PKG_CONFIG_PATH
     export PKG_CONFIG_PATH="${prefix}/lib/pkgconfig:${PKG_CONFIG_PATH}"
-    ./configure --prefix="${prefix}" --enable-shared --disable-silent-rules --disable-dtrace --without-gmp
+    ./configure --prefix="${prefix}" --enable-shared --enable-load-relative --disable-silent-rules --disable-dtrace --without-gmp
     if [[ $? -ne 0 ]]; then log_message "ERROR" "Ruby configure failed."; export LDFLAGS="$saved_ldflags"; cd "$SERVBAY_BUILD_DIR"; return 1; fi
 
     # Compile and install Ruby
@@ -4339,6 +4339,14 @@ build_ruby() {
     log_message "INFO" "Cleaning up Ruby documentation index..."
     trash_path "${prefix}/share/ri"
     trash_path "${prefix}/share/man"
+
+    # Verify Ruby was built with --enable-load-relative and can load core stdlib/extensions
+    log_message "INFO" "Verifying Ruby load-relative stdlib, rubygems, openssl, and psych..."
+    if ! "${prefix}/bin/ruby" -e 'require "rbconfig"; require "rubygems"; require "openssl"; require "psych"; abort("missing --enable-load-relative") unless RbConfig::CONFIG["configure_args"].to_s.include?("--enable-load-relative"); puts "Ruby verified: #{RUBY_VERSION} / #{OpenSSL::OPENSSL_VERSION}"'; then
+        log_message "ERROR" "Ruby post-install verification failed."
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
 
     # Return to the original build directory
     cd "$SERVBAY_BUILD_DIR"
