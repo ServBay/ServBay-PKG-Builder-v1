@@ -239,6 +239,7 @@ jobs:
       - name: Install build toolchain
         env:
           PKG: ${{ inputs.pkg }}
+          VERSION: ${{ inputs.version }}
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
@@ -246,12 +247,13 @@ jobs:
           HOMEBREW_CURL_RETRIES: "3"
         run: |
           set -euo pipefail
-          # Only install heavy formulae for packages that actually use them:
+          # Only install heavy or bottleless-on-Intel formulae for packages that actually use them:
+          # - coreutils is unused by all build scripts and triggers building openssl@4 from source
+          #   on post-Sept-2026 Intel macOS runners (no Intel bottles), so it is intentionally omitted.
+          # - re2c is only needed by PHP prerelease/git-archive builds that run `buildconf --force`.
           # - boost (~362MB / 16k files): only postgresql (pgRouting) needs Homebrew Boost headers.
           # - go + go@1.26 (~480MB / 30k files): only caddy, minio, and ollama build Go binaries.
           #   go@1.26 is kept in a separate brew call from go to avoid Cellar/go lock deadlocks.
-          # Skipping unused heavy bottles avoids ~840MB / 47k-file pours per job and prevents
-          # macos-26-intel Homebrew bottle fetch/pour hangs.
           install_brew() {
             local missing=()
             local f
@@ -268,12 +270,12 @@ jobs:
               print(f"Installing Homebrew formulae (attempt {attempt}/3): {' '.join(pkgs)}", flush=True)
               proc = subprocess.Popen(["brew", "install", *pkgs], start_new_session=True)
               try:
-                  rc = proc.wait(timeout=300)
+                  rc = proc.wait(timeout=420)
                   if rc == 0:
                       sys.exit(0)
                   print(f"::warning::brew install exited {rc} on attempt {attempt}/3", flush=True)
               except subprocess.TimeoutExpired:
-                  print(f"::warning::brew install timed out after 300s on attempt {attempt}/3", flush=True)
+                  print(f"::warning::brew install timed out after 420s on attempt {attempt}/3", flush=True)
                   try:
                       os.killpg(proc.pid, signal.SIGTERM)
                       proc.wait(timeout=10)
@@ -287,7 +289,10 @@ jobs:
           PY
           }
 
-          base_pkgs=(autoconf automake cmake pkgconf gnu-tar coreutils libtool re2c gdbm bison krb5)
+          base_pkgs=(autoconf automake cmake pkgconf gnu-tar libtool gdbm bison krb5)
+          if [ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]; then
+            base_pkgs+=(re2c)
+          fi
           if [ "$PKG" = "postgresql" ]; then
             base_pkgs+=(boost)
           fi
@@ -660,7 +665,7 @@ jobs:
           PY
           }
 
-          mod_pkgs=(autoconf automake cmake pkgconf gnu-tar coreutils libtool re2c gdbm bison krb5)
+          mod_pkgs=(autoconf automake cmake pkgconf gnu-tar libtool gdbm bison krb5)
           if [ "$PKG" = "postgresql" ] || [[ "$HOST_REQUEST" == *postgresql* ]] || [[ "$UNIT_JSON" == *pgrouting* ]] || [[ "$UNIT_JSON" == *postgresql* ]]; then
             mod_pkgs+=(boost)
           fi
