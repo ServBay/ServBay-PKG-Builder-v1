@@ -289,7 +289,13 @@ jobs:
           PY
           }
 
-          base_pkgs=(autoconf automake cmake pkgconf gnu-tar libtool gdbm bison krb5)
+          base_pkgs=(autoconf cmake pkgconf gnu-tar libtool gdbm krb5)
+          if [ "$PKG" = "php" ] || [ "$PKG" = "postgresql" ] || [ "$PKG" = "mysql" ] || [ "$PKG" = "mariadb" ]; then
+            base_pkgs+=(bison)
+          fi
+          if [ "$PKG" = "ruby" ] || [ "$PKG" = "memcached" ] || ([ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]); then
+            base_pkgs+=(automake)
+          fi
           if [ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]; then
             base_pkgs+=(re2c)
           fi
@@ -642,16 +648,16 @@ jobs:
             python3 - "${missing[@]}" <<'PY'
           import os, signal, subprocess, sys, time
           pkgs = sys.argv[1:]
-          for attempt in range(1, 4):
-              print(f"Installing Homebrew module formulae (attempt {attempt}/3): {' '.join(pkgs)}", flush=True)
+          for attempt in range(1, 5):
+              print(f"Installing Homebrew module formulae (attempt {attempt}/4): {' '.join(pkgs)}", flush=True)
               proc = subprocess.Popen(["brew", "install", *pkgs], start_new_session=True)
               try:
-                  rc = proc.wait(timeout=300)
+                  rc = proc.wait(timeout=180)
                   if rc == 0:
                       sys.exit(0)
-                  print(f"::warning::brew install exited {rc} on attempt {attempt}/3", flush=True)
+                  print(f"::warning::brew install exited {rc} on attempt {attempt}/4", flush=True)
               except subprocess.TimeoutExpired:
-                  print(f"::warning::brew install timed out after 300s on attempt {attempt}/3", flush=True)
+                  print(f"::warning::brew install timed out after 180s on attempt {attempt}/4", flush=True)
                   try:
                       os.killpg(proc.pid, signal.SIGTERM)
                       proc.wait(timeout=10)
@@ -665,9 +671,12 @@ jobs:
           PY
           }
 
-          mod_pkgs=(autoconf automake cmake pkgconf gnu-tar libtool gdbm bison krb5)
+          mod_pkgs=(autoconf cmake pkgconf gnu-tar libtool gdbm krb5)
+          if [[ "$UNIT_JSON" == *scws* ]]; then
+            mod_pkgs+=(automake)
+          fi
           if [ "$PKG" = "postgresql" ] || [[ "$HOST_REQUEST" == *postgresql* ]] || [[ "$UNIT_JSON" == *pgrouting* ]] || [[ "$UNIT_JSON" == *postgresql* ]]; then
-            mod_pkgs+=(boost)
+            mod_pkgs+=(bison boost)
           fi
           install_brew "${mod_pkgs[@]}"
       - name: Download exact candidate core
