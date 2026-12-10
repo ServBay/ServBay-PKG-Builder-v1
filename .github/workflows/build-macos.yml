@@ -237,26 +237,67 @@ jobs:
       # build_package needs gtar (it shells out to $GTAR_BIN explicitly) plus the
       # usual autotools/cmake toolchain. coreutils is a safety net for GNU tools.
       - name: Install build toolchain
+        env:
+          PKG: ${{ inputs.pkg }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+          HOMEBREW_CURL_RETRIES: "3"
         run: |
-          # go: caddy builds via xcaddy. boost: pgRouting (a PostgreSQL module)
-          # needs Boost headers, which are not in the ServBay base. Both were
-          # present on the original physical Mac build hosts but not the leaner CI.
-          # go: caddy builds via xcaddy. boost: pgRouting (a PostgreSQL module)
-          # needs Boost headers. libtool: provides the LT_INIT m4 macro that
-          # ruby's bundled libyaml needs at autoreconf time. re2c: PHP built from
-          # php-src git archives (alpha/dev versions, build_package:290) runs
-          # `buildconf --force`, which needs re2c to regenerate the lexers; stable
-          # php.net tarballs ship pre-generated ones so only source-archive builds
-          # hit this. None are in the ServBay base; they were present on the
-          # original physical Mac hosts.
-          # go@1.26 (keg-only, NOT on PATH): caddy's minos gate needs Go < 1.27 —
-          # Go 1.27 hard-pins darwin binaries to macOS 13.0 and MACOSX_DEPLOYMENT_TARGET
-          # cannot lower it; 1.26 is the newest that emits minos 12.0. build_caddy
-          # puts it on PATH itself; keep plain `go` for everything else.
-          # Separate command from `go`: brewing both in ONE install deadlocks on
-          # the Cellar/go lock (go@1.26 pours into a Cellar/go lock of its own).
-          brew install autoconf automake cmake pkg-config gnu-tar coreutils go boost libtool re2c gdbm bison krb5
-          brew install go@1.26
+          set -euo pipefail
+          # Only install heavy formulae for packages that actually use them:
+          # - boost (~362MB / 16k files): only postgresql (pgRouting) needs Homebrew Boost headers.
+          # - go + go@1.26 (~480MB / 30k files): only caddy, minio, and ollama build Go binaries.
+          #   go@1.26 is kept in a separate brew call from go to avoid Cellar/go lock deadlocks.
+          # Skipping unused heavy bottles avoids ~840MB / 47k-file pours per job and prevents
+          # macos-26-intel Homebrew bottle fetch/pour hangs.
+          install_brew() {
+            local missing=()
+            local f
+            for f in "$@"; do
+              if ! brew list --formula "$f" >/dev/null 2>&1; then
+                missing+=("$f")
+              fi
+            done
+            [ "${#missing[@]}" -eq 0 ] && return 0
+            python3 - "${missing[@]}" <<'PY'
+          import os, signal, subprocess, sys, time
+          pkgs = sys.argv[1:]
+          for attempt in range(1, 4):
+              print(f"Installing Homebrew formulae (attempt {attempt}/3): {' '.join(pkgs)}", flush=True)
+              proc = subprocess.Popen(["brew", "install", *pkgs], start_new_session=True)
+              try:
+                  rc = proc.wait(timeout=300)
+                  if rc == 0:
+                      sys.exit(0)
+                  print(f"::warning::brew install exited {rc} on attempt {attempt}/3", flush=True)
+              except subprocess.TimeoutExpired:
+                  print(f"::warning::brew install timed out after 300s on attempt {attempt}/3", flush=True)
+                  try:
+                      os.killpg(proc.pid, signal.SIGTERM)
+                      proc.wait(timeout=10)
+                  except Exception:
+                      try:
+                          os.killpg(proc.pid, signal.SIGKILL)
+                      except Exception:
+                          pass
+              time.sleep(5)
+          sys.exit(1)
+          PY
+          }
+
+          base_pkgs=(autoconf automake cmake pkgconf gnu-tar coreutils libtool re2c gdbm bison krb5)
+          if [ "$PKG" = "postgresql" ]; then
+            base_pkgs+=(boost)
+          fi
+          if [ "$PKG" = "caddy" ] || [ "$PKG" = "minio" ] || [ "$PKG" = "ollama" ]; then
+            base_pkgs+=(go)
+          fi
+          install_brew "${base_pkgs[@]}"
+          if [ "$PKG" = "caddy" ] || [ "$PKG" = "minio" ] || [ "$PKG" = "ollama" ]; then
+            install_brew go@1.26
+          fi
 
       # Caching policy (intentional, do not re-add per-package caches):
       # ONLY the runtime+devlib base (cached above) is worth caching — it is the one
@@ -573,7 +614,57 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: /bin/bash runtime-v2/ci/bootstrap_base.sh "$ARCH"
       - name: Install module toolchain
-        run: brew install autoconf automake cmake pkg-config gnu-tar coreutils libtool re2c boost gdbm bison krb5
+        env:
+          PKG: ${{ inputs.pkg }}
+          HOST_REQUEST: ${{ inputs.host_request }}
+          UNIT_JSON: ${{ toJSON(matrix) }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+          HOMEBREW_CURL_RETRIES: "3"
+        run: |
+          set -euo pipefail
+          install_brew() {
+            local missing=()
+            local f
+            for f in "$@"; do
+              if ! brew list --formula "$f" >/dev/null 2>&1; then
+                missing+=("$f")
+              fi
+            done
+            [ "${#missing[@]}" -eq 0 ] && return 0
+            python3 - "${missing[@]}" <<'PY'
+          import os, signal, subprocess, sys, time
+          pkgs = sys.argv[1:]
+          for attempt in range(1, 4):
+              print(f"Installing Homebrew module formulae (attempt {attempt}/3): {' '.join(pkgs)}", flush=True)
+              proc = subprocess.Popen(["brew", "install", *pkgs], start_new_session=True)
+              try:
+                  rc = proc.wait(timeout=300)
+                  if rc == 0:
+                      sys.exit(0)
+                  print(f"::warning::brew install exited {rc} on attempt {attempt}/3", flush=True)
+              except subprocess.TimeoutExpired:
+                  print(f"::warning::brew install timed out after 300s on attempt {attempt}/3", flush=True)
+                  try:
+                      os.killpg(proc.pid, signal.SIGTERM)
+                      proc.wait(timeout=10)
+                  except Exception:
+                      try:
+                          os.killpg(proc.pid, signal.SIGKILL)
+                      except Exception:
+                          pass
+              time.sleep(5)
+          sys.exit(1)
+          PY
+          }
+
+          mod_pkgs=(autoconf automake cmake pkgconf gnu-tar coreutils libtool re2c gdbm bison krb5)
+          if [ "$PKG" = "postgresql" ] || [[ "$HOST_REQUEST" == *postgresql* ]] || [[ "$UNIT_JSON" == *pgrouting* ]] || [[ "$UNIT_JSON" == *postgresql* ]]; then
+            mod_pkgs+=(boost)
+          fi
+          install_brew "${mod_pkgs[@]}"
       - name: Download exact candidate core
         if: ${{ matrix.request.candidate_artifact != '' }}
         uses: actions/download-artifact@v4
