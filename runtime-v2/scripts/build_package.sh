@@ -4456,6 +4456,29 @@ build_python() {
     # Put our custom include paths before the SDK path.
     export CPPFLAGS="-I${SERVBAY_STATIC_INCLUDE_PATH} -I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include -I${SDK_PATH}/usr/include"
 
+    # Backport CPython 3.14 getpath.py fix for 3.11-3.13: when invoked via an
+    # external symlink (e.g. /Applications/ServBay/bin/python3 -> package/python/current/bin/python3),
+    # resolve exec_prefix (lib-dynload) from the already-located prefix / real_executable_dir
+    # instead of falling back to the compiled-in build EXEC_PREFIX.
+    if [[ -f "Modules/getpath.py" ]]; then
+        /usr/bin/python3 - "Modules/getpath.py" <<'GETPATH_PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+needle = "        if not exec_prefix and executable_dir:"
+fix = (
+    "        if not exec_prefix and prefix and isdir(joinpath(prefix, PLATSTDLIB_LANDMARK)):\n"
+    "            exec_prefix = prefix\n"
+    "        if not exec_prefix and real_executable_dir:\n"
+    "            exec_prefix = search_up(real_executable_dir, PLATSTDLIB_LANDMARK, test=isdir)\n"
+)
+if fix not in s and needle in s:
+    p.write_text(s.replace(needle, fix + needle, 1))
+    print("Patched Modules/getpath.py for symlink-safe exec_prefix resolution")
+GETPATH_PY
+    fi
+
     # 4. Generate and run the configure command.
     log_message "INFO" "Configuring Python v${version}..."
     declare -a CONFIGURE_ARGS

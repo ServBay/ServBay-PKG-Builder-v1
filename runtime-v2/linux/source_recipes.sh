@@ -195,6 +195,24 @@ build_git() {
 
 build_python() {
   cd "${SRC_DIR}"
+  if [[ -f "Modules/getpath.py" ]]; then
+    python3 - "Modules/getpath.py" <<'GETPATH_PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+needle = "        if not exec_prefix and executable_dir:"
+fix = (
+    "        if not exec_prefix and prefix and isdir(joinpath(prefix, PLATSTDLIB_LANDMARK)):\n"
+    "            exec_prefix = prefix\n"
+    "        if not exec_prefix and real_executable_dir:\n"
+    "            exec_prefix = search_up(real_executable_dir, PLATSTDLIB_LANDMARK, test=isdir)\n"
+)
+if fix not in s and needle in s:
+    p.write_text(s.replace(needle, fix + needle, 1))
+    print("Patched Modules/getpath.py for symlink-safe exec_prefix resolution")
+GETPATH_PY
+  fi
   # Link -ltinfo so Modules/readline*.so resolves libreadline.so.8 termcap symbols (UP/BC/PC/tgetent)
   LIBS="-ltinfo ${LIBS:-}" ./configure \
     --prefix="${DEST}" \
