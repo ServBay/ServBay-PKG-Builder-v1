@@ -33,10 +33,10 @@ SERVBAY_PACKAGE_DIR_NAME="packages"
 SERVBAY_PACKAGE_FULL_PATH="${SERVBAY_BASE_FULL_PATH}/${SERVBAY_PACKAGE_DIR_NAME}"
 SERVBAY_BIN_PATH="${SERVBAY_PACKAGE_FULL_PATH}/bin"
 SERVBAY_SBIN_PATH="${SERVBAY_PACKAGE_FULL_PATH}/sbin"
-SERVBAY_ETC_PATH="${SERVBAY_PACKAGE_FULL_PATH}/etc"
-SERVBAY_VAR_PATH="${SERVBAY_PACKAGE_FULL_PATH}/var"
+SERVBAY_ETC_PATH="${SERVBAY_BASE_FULL_PATH}/etc"
+SERVBAY_VAR_PATH="${SERVBAY_BASE_FULL_PATH}/var"
 SERVBAY_TMP_PATH="${SERVBAY_BASE_FULL_PATH}/tmp"
-SERVBAY_LOG_PATH="${SERVBAY_VAR_PATH}/log"
+SERVBAY_LOG_PATH="${SERVBAY_BASE_FULL_PATH}/log"
 SERVBAY_DB_PATH="${SERVBAY_BASE_FULL_PATH}/db"
 SERVBAY_COMMON_PATH="${SERVBAY_PACKAGE_FULL_PATH}/common"
 SERVBAY_COMMON_INCLUDE_PATH="${SERVBAY_COMMON_PATH}/include"
@@ -2945,12 +2945,12 @@ build_dnsmasq() {
 
     for file in "${files_to_modify[@]}"; do
         # Use a temporary file for sed on systems that require it
-        LC_ALL=C sed -i '' "s|/var/lib/misc/dnsmasq.leases|${SERVBAY_TMP_PATH}/dnsmasq.leases|g" "$file"
-        LC_ALL=C sed -i '' "s|/etc/dnsmasq.conf|${SERVBAY_ETC_PATH}/dnsmasq/dnsmasq.conf|g" "$file"
-        LC_ALL=C sed -i '' "s|/var/run/dnsmasq.pid|${SERVBAY_TMP_PATH}/dnsmasq.pid|g" "$file"
-        LC_ALL=C sed -i '' "s|/etc/dnsmasq.d|${SERVBAY_ETC_PATH}/dnsmasq|g" "$file"
-        LC_ALL=C sed -i '' "s|/etc/ppp/resolv.conf|${SERVBAY_ETC_PATH}/dnsmasq/ppp/resolv.conf|g" "$file"
-        LC_ALL=C sed -i '' "s|/etc/dhcpc/resolv.conf|${SERVBAY_ETC_PATH}/dnsmasq/dhcpc/resolv.conf|g" "$file"
+        LC_ALL=C sed -i '' "s|/var/lib/misc/dnsmasq\.leases|${SERVBAY_TMP_PATH}/dnsmasq.leases|g" "$file"
+        LC_ALL=C sed -i '' "s|/etc/dnsmasq\.conf|${SERVBAY_ETC_PATH}/dnsmasq/dnsmasq.conf|g" "$file"
+        LC_ALL=C sed -i '' "s|/var/run/dnsmasq\.pid|${SERVBAY_TMP_PATH}/dnsmasq.pid|g" "$file"
+        LC_ALL=C sed -i '' "s|/etc/dnsmasq\.d|${SERVBAY_ETC_PATH}/dnsmasq|g" "$file"
+        LC_ALL=C sed -i '' "s|/etc/ppp/resolv\.conf|${SERVBAY_ETC_PATH}/dnsmasq/ppp/resolv.conf|g" "$file"
+        LC_ALL=C sed -i '' "s|/etc/dhcpc/resolv\.conf|${SERVBAY_ETC_PATH}/dnsmasq/dhcpc/resolv.conf|g" "$file"
         LC_ALL=C sed -i '' "s|/usr/sbin/dnsmasq|${prefix}/sbin/dnsmasq|g" "$file"
     done
 
