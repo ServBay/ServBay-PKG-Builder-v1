@@ -1840,7 +1840,7 @@ _create_symlinks() {
     # Convert any absolute symlinks inside ${base_dir} pointing back into ${base_dir}
     # (such as bin/python3.X and IDLE.app/Contents/MacOS/Python from make altinstall)
     # into relative symlinks so the package is relocatable out of the box.
-    python3 - "$base_dir" <<'PY'
+    python3 - "$base_dir" "$version_major" <<'PY'
 import os, sys
 base = os.path.realpath(sys.argv[1])
 raw_base = sys.argv[1].rstrip("/")
@@ -1861,6 +1861,16 @@ for dirpath, dirnames, filenames in os.walk(base):
         rel = os.path.relpath(abs_target, dirpath)
         os.unlink(p)
         os.symlink(rel, p)
+
+# Prune dangling symlinks in bin directories (e.g. Python 3.11's make altinstall
+# creates bin/easy_install-3.11 before pip upgrades setuptools and removes the target).
+for bdir in (os.path.join(base, "bin"), os.path.join(base, "Python.framework", "Versions", sys.argv[2], "bin")):
+    if not os.path.isdir(bdir):
+        continue
+    for name in os.listdir(bdir):
+        p = os.path.join(bdir, name)
+        if os.path.islink(p) and not os.path.exists(p):
+            os.unlink(p)
 PY
 }
 
