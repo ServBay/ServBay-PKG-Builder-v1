@@ -4811,6 +4811,10 @@ build_mysql() {
     rm -f "${prefix}/lib/"*.a
     trash_path "${prefix}/docs"
     trash_path "${prefix}/man"
+    # Remove any dangling symlinks left by upstream CMake install (e.g. MySQL 9.0-9.6's
+    # link_fido2_dlls_plugin_install installs lib/plugin/libfido2.1.dylib -> ../../lib/libfido2.1.dylib
+    # even when bundled libfido2 was skipped), which Uploader's archive link validator rejects.
+    find "${prefix}" -type l ! -exec test -e {} \; -print -delete
 
     # Return to the original build directory
     cd "$SERVBAY_BUILD_DIR"
@@ -4949,6 +4953,8 @@ build_mariadb() {
     trash_path "${prefix}/sql-bench"
     rm -f "${prefix}/lib/"*.a
     trash_path "${prefix}/man"
+    # Remove any dangling symlinks left by upstream CMake install so Uploader link validation passes.
+    find "${prefix}" -type l ! -exec test -e {} \; -print -delete
 
     # Return to the original build directory
     cd "$SERVBAY_BUILD_DIR"
