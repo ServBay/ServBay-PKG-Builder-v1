@@ -2659,9 +2659,11 @@ build_nginx() {
     # 3. Configure Nginx with a comprehensive set of modules and paths.
     #    All paths are based on the final SERVBAY_BASE_FULL_PATH, not the temporary prefix.
     log_message "INFO" "Configuring Nginx v${version}..."
+    local nginx_etc_dir="${SERVBAY_BASE_FULL_PATH}/etc/nginx"
+    local nginx_log_dir="${SERVBAY_BASE_FULL_PATH}/log/nginx"
     ./configure \
         --prefix="${prefix}" \
-        --conf-path="${SERVBAY_ETC_PATH}/nginx/nginx.conf" \
+        --conf-path="${nginx_etc_dir}/nginx.conf" \
         --pid-path="${SERVBAY_TMP_PATH}/nginx.pid" \
         --lock-path="${SERVBAY_TMP_PATH}/nginx.lock" \
         --http-client-body-temp-path="${SERVBAY_TMP_PATH}/nginx/client_body_temp" \
@@ -2669,8 +2671,8 @@ build_nginx() {
         --http-fastcgi-temp-path="${SERVBAY_TMP_PATH}/nginx/fastcgi_temp" \
         --http-uwsgi-temp-path="${SERVBAY_TMP_PATH}/nginx/uwsgi_temp" \
         --http-scgi-temp-path="${SERVBAY_TMP_PATH}/nginx/scgi_temp" \
-        --http-log-path="${SERVBAY_LOG_PATH}/nginx/access.log" \
-        --error-log-path="${SERVBAY_LOG_PATH}/nginx/error.log" \
+        --http-log-path="${nginx_log_dir}/access.log" \
+        --error-log-path="${nginx_log_dir}/error.log" \
         --with-compat \
         --with-http_addition_module \
         --with-http_auth_request_module \
@@ -2727,17 +2729,17 @@ build_nginx() {
     # 5. Post-installation setup: Create directories and copy configuration files.
     #    These paths should point to the final destination, regardless of installDir.
     log_message "INFO" "Setting up Nginx directories and configuration..."
-    mkdir -p "${SERVBAY_ETC_PATH}/nginx/vhosts"
-    mkdir -p "${SERVBAY_ETC_PATH}/nginx/php-fpm-conf.d"
+    mkdir -p "${nginx_etc_dir}/vhosts"
+    mkdir -p "${nginx_etc_dir}/php-fpm-conf.d"
     mkdir -p "${SERVBAY_TMP_PATH}/nginx"
-    mkdir -p "${SERVBAY_LOG_PATH}/nginx"
+    mkdir -p "${nginx_log_dir}"
 
     # Copy our custom configuration files, overwriting the defaults.
     if [[ -d "${SERVBAY_BUILD_DIR}/conf/nginx" ]]; then
-        cp "${SERVBAY_BUILD_DIR}/conf/nginx/nginx.conf" "${SERVBAY_ETC_PATH}/nginx/"
-        cp "${SERVBAY_BUILD_DIR}/conf/nginx/pathinfo.conf" "${SERVBAY_ETC_PATH}/nginx/"
+        cp "${SERVBAY_BUILD_DIR}/conf/nginx/nginx.conf" "${nginx_etc_dir}/"
+        cp "${SERVBAY_BUILD_DIR}/conf/nginx/pathinfo.conf" "${nginx_etc_dir}/"
         # Use rsync or cp -R for directories
-        cp -R "${SERVBAY_BUILD_DIR}/conf/nginx/php-fpm-conf.d/." "${SERVBAY_ETC_PATH}/nginx/php-fpm-conf.d/"
+        cp -R "${SERVBAY_BUILD_DIR}/conf/nginx/php-fpm-conf.d/." "${nginx_etc_dir}/php-fpm-conf.d/"
     else
         log_message "WARN" "Default Nginx configuration directory not found at '${SERVBAY_BUILD_DIR}/conf/nginx'."
     fi
