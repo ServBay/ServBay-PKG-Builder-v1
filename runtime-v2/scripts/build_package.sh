@@ -411,8 +411,8 @@ download_source() {
 
     mkdir -p "$(dirname "$destination")"
     
-    local max_retries=3
-    local retry_delay=5
+    local max_retries=6
+    local -a retry_delays=(5 10 20 35 60)
 
     for url in "${urls[@]}"; do
         local attempt=1
@@ -425,20 +425,26 @@ download_source() {
                 log_message "INFO" "✅ Download successful."
                 return 0
             fi
-            # 4xx 错误 (404/403 等) 是永久性的，删除残留文件，跳过重试直接尝试下一个 URL
-            if [[ "$http_code" =~ ^4[0-9][0-9]$ ]]; then
+            # 4xx 错误 (404/403 等，429 限流除外) 是永久性的，删除残留文件，跳过重试直接尝试下一个 URL
+            if [[ "$http_code" =~ ^4[0-9][0-9]$ ]] && [[ "$http_code" != "429" ]]; then
                 rm -f "$destination"
                 log_message "WARN" "‼️ HTTP ${http_code} for ${url}, skipping to next source..."
                 break
             fi
-            # 其他错误 (超时/网络中断等) 保留已下载部分，重试时断点续传
+            # 5xx / 429 清理残留文件避免下次重试带上无效 Range 头
+            if [[ "$http_code" =~ ^5[0-9][0-9]$ ]] || [[ "$http_code" == "429" ]]; then
+                rm -f "$destination"
+            fi
+            # 其他错误 (超时/网络中断/5xx/429) 指数退避 + 抖动重试，避免并发模块击穿 pecl.php.net
             if (( attempt < max_retries )); then
-                log_message "WARN" "‼️ Download failed, retrying in ${retry_delay}s..."
-                sleep "$retry_delay"
+                local base_delay=${retry_delays[$attempt]:-60}
+                local wait_s=$(( base_delay + (RANDOM % 7) + 1 ))
+                log_message "WARN" "‼️ Download failed (HTTP ${http_code}), retrying in ${wait_s}s..."
+                sleep "$wait_s"
             fi
             ((attempt++))
         done
-        if [[ ! "$http_code" =~ ^4[0-9][0-9]$ ]] && (( attempt > max_retries )); then
+        if { [[ ! "$http_code" =~ ^4[0-9][0-9]$ ]] || [[ "$http_code" == "429" ]]; } && (( attempt > max_retries )); then
             log_message "WARN" "‼️ All ${max_retries} attempts failed for ${url}. Trying next source..."
         fi
         # 切换到下一个 URL 前清理残留文件（不同源的部分文件不能断点续传混用）
