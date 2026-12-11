@@ -4792,6 +4792,25 @@ else:
 PY
     fi
 
+    # Backport Boost 1.81 fix for Clang 18+/Xcode 26 enum constexpr conversion error in
+    # Boost 1.59 / 1.77 (MySQL 5.7, 8.0-8.3): switch numeric_conversion mixture enums from
+    # mpl::integral_c (which computes static_cast<Enum>(0 - 1) for ::prior) to boost::integral_constant.
+    for boost_dir in boost_*(N/) extra/boost/boost_*(N/); do
+        [[ -d "$boost_dir" ]] || continue
+        for mix_hdr in \
+            "${boost_dir}/boost/numeric/conversion/detail/int_float_mixture.hpp" \
+            "${boost_dir}/boost/numeric/conversion/detail/sign_mixture.hpp" \
+            "${boost_dir}/boost/numeric/conversion/detail/udt_builtin_mixture.hpp"; do
+            if [[ -f "$mix_hdr" ]] && grep -q 'mpl::integral_c<' "$mix_hdr"; then
+                log_message "INFO" "Patching ${mix_hdr} (Boost 1.81 integral_constant fix for Xcode 26)..."
+                sed -i '' \
+                    -e 's|#include "boost/mpl/integral_c.hpp"|#include "boost/type_traits/integral_constant.hpp"|g' \
+                    -e 's|mpl::integral_c<|boost::integral_constant<|g' \
+                    "$mix_hdr"
+            fi
+        done
+    done
+
     # 4. Configure and Compile.
     if [[ "$version_major" == "5.1" ]]; then
         # --- Handle ancient ./configure based build ---
