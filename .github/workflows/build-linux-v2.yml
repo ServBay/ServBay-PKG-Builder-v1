@@ -69,6 +69,11 @@ on:
         description: "Pinned arm64 Devlib tar.gz SHA256 (defaults to vars.BASE_V2_LINUX_SHA256_DEVLIB_ARM64)"
         required: false
         default: ""
+      bundle_default_php_modules:
+        description: "For php builds, bundle published default PECL modules (memcache/memcached/redis). Set false only when bootstrapping a new PHP series."
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -252,7 +257,7 @@ jobs:
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
               dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build \
-                autoconf automake libtool pkgconfig bison flex perl rpcgen libtirpc-devel git patch unzip zip curl \
+                autoconf automake libtool pkgconfig bison flex re2c perl rpcgen libtirpc-devel git patch unzip zip curl \
                 python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
               source /opt/rh/gcc-toolset-12/enable
               ln -sf /usr/bin/python3.11 /usr/local/bin/python3
@@ -271,6 +276,7 @@ jobs:
           PRODUCER_COMMIT: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          BUNDLE_DEFAULT_PHP_MODULES: ${{ inputs.bundle_default_php_modules }}
         run: |
           set -euo pipefail
           mkdir -p out
@@ -290,7 +296,7 @@ jobs:
           }))
           PY
           extra_pack_args=()
-          if [[ "${PKG_NAME}" == "php" ]]; then
+          if [[ "${PKG_NAME}" == "php" && "${BUNDLE_DEFAULT_PHP_MODULES}" != "false" ]]; then
             extra_pack_args+=(--bundle-default-php-modules)
           fi
           python3 runtime-v2/linux/build_linux_pkg.py \
@@ -307,15 +313,20 @@ jobs:
             "${extra_pack_args[@]}"
           if [[ "${PKG_NAME}" == "php" ]]; then
             series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
-            ext_dir="$(find "staged/php/${series}/lib/php/extensions" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
             ln -sfn "${SERVBAY_BASE_FULL_PATH}/packages/common" staged/common
-            loaded="$(unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -d "extension_dir=${ext_dir}" -d extension=memcache.so -d extension=memcached.so -d extension=redis.so -m 2>&1)"
-            rm -f staged/common
-            echo "${loaded}"
-            echo "${loaded}" | grep -qi "Unable to load" && { echo "::error::Default PECL extension failed to load!" >&2; exit 1; }
-            for mod in memcache memcached redis; do
-              echo "${loaded}" | grep -qx "${mod}" || { echo "::error::Missing loaded default module: ${mod}" >&2; exit 1; }
-            done
+            if [[ "${BUNDLE_DEFAULT_PHP_MODULES}" != "false" ]]; then
+              ext_dir="$(find "staged/php/${series}/lib/php/extensions" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+              loaded="$(unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -d "extension_dir=${ext_dir}" -d extension=memcache.so -d extension=memcached.so -d extension=redis.so -m 2>&1)"
+              rm -f staged/common
+              echo "${loaded}"
+              echo "${loaded}" | grep -qi "Unable to load" && { echo "::error::Default PECL extension failed to load!" >&2; exit 1; }
+              for mod in memcache memcached redis; do
+                echo "${loaded}" | grep -qx "${mod}" || { echo "::error::Missing loaded default module: ${mod}" >&2; exit 1; }
+              done
+            else
+              (unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -v && "staged/php/${series}/bin/php" -n -m)
+              rm -f staged/common
+            fi
           fi
 
       - uses: actions/upload-artifact@v4

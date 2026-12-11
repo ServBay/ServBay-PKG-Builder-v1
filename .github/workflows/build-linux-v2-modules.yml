@@ -181,6 +181,17 @@ jobs:
                     cp /tmp/psr-src/modules/psr.so /work/mod-stage/psr.so
                     export CPPFLAGS="-I/tmp/psr-install${HOST_PREFIX}/include/php ${CPPFLAGS}"
                   fi
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    if [[ "${MOD_VERSION}" == "5.23.0" ]]; then
+                      patch -p0 < /work/runtime-v2/patch/php8.6/phalcon-rc4.patch
+                    else
+                      patch -p0 < /work/runtime-v2/patch/php8.5/phalcon.diff
+                    fi
+                    sed -i "s/zval_dtor(/zval_ptr_dtor_nogc(/g" build/phalcon/phalcon.zep.c
+                    sed -i "s/_zval_get_string_func(/zval_get_string_func(/g" build/phalcon/phalcon.zep.c
+                    sed -i "s/_zval_get_long_func(/zval_get_long_func(/g" build/phalcon/phalcon.zep.c
+                    sed -i "s/_zval_get_double_func(/zval_get_double_func(/g" build/phalcon/phalcon.zep.c
+                  fi
                   if [[ "${HOST_SERIES}" =~ ^7\.[0-4]$ && -f build/php7/64bits/config.m4 ]]; then
                     cd build/php7/64bits
                   elif [[ -f build/phalcon/config.m4 ]]; then
@@ -195,10 +206,16 @@ jobs:
                   if [[ ! -f config.m4 && -f phpext/config.m4 ]]; then
                     cd phpext
                   fi
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.6/scws.patch
+                  fi
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
                     CONFIGURE_ARGS="--with-scws=${COMMON}"
                   fi
                 elif [[ "${MOD_NAME}" == "imap" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.6/imap.patch
+                  fi
                   rm -rf /tmp/imap-uw && cp -a "${COMMON}/imap-uw" /tmp/imap-uw
                   sed -i "s|os_mac.h|os_lnx.h|g" /tmp/imap-uw/include/osdep.h
                   export CFLAGS="${CFLAGS:-} -I/tmp/imap-uw/include -Wno-incompatible-pointer-types"
@@ -210,27 +227,84 @@ jobs:
                   if [[ "${HOST_SERIES}" == "8.5" ]]; then
                     sed -i "s|zval_ptr_dtor( &dbh->query_stmt_zval );|if (dbh->query_stmt_obj) { OBJ_RELEASE(dbh->query_stmt_obj); dbh->query_stmt_obj = NULL; }|" php_pdo_sqlsrv_int.h
                     sed -i "s|pdo_error_mode prev_err_mode = dbh->error_mode;|pdo_error_mode prev_err_mode = static_cast<pdo_error_mode>(dbh->error_mode);|" pdo_dbh.cpp
+                  elif [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.6/pdo_sqlsrv.patch
                   fi
                   export CXXFLAGS="${CXXFLAGS:-} ${CPPFLAGS} -std=c++17"
                 elif [[ "${MOD_NAME}" == "sqlsrv" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.6/sqlsrv.patch
+                  fi
                   export CXXFLAGS="${CXXFLAGS:-} ${CPPFLAGS} -std=c++17"
                 elif [[ "${MOD_NAME}" == "swoole" ]]; then
                   if [[ "${MOD_VERSION}" == "4.3.6" || "${MOD_VERSION}" == "4.5.11" ]]; then
                     [[ -f /work/runtime-v2/patch/swoole/swoole-4.3.6.patch ]] && patch -p0 < /work/runtime-v2/patch/swoole/swoole-4.3.6.patch
+                  fi
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.6/swoole-rc4.patch
+                    sed -i "s/PHP_VERSION_ID >= 80600/PHP_VERSION_ID >= 80700/g" ext-src/php_swoole_private.h
+                    sed -i "s/PHP_VERSION_ID > 80500/PHP_VERSION_ID > 80700/g" ext-src/php_swoole_private.h
+                    find ext-src thirdparty -name "*.h" -exec sed -i "s/ZVAL_IS_NULL(/Z_ISNULL_P(/g" {} +
+                    find ext-src thirdparty -name "*.cc" -exec sed -i "s/ZVAL_IS_NULL(/Z_ISNULL_P(/g" {} +
+                    find ext-src thirdparty -name "*.c" -exec sed -i "s/ZVAL_IS_NULL(/Z_ISNULL_P(/g" {} +
+                    find ext-src thirdparty -name "*.cc" -exec sed -i "s/zval_is_true(/zend_is_true(/g" {} +
+                    find ext-src thirdparty -name "*.c" -exec sed -i "s/zval_is_true(/zend_is_true(/g" {} +
+                    find ext-src thirdparty -name "*.cc" -exec sed -i "s/zval_dtor(/zval_ptr_dtor_nogc(/g" {} +
+                    find ext-src thirdparty -name "*.c" -exec sed -i "s/zval_dtor(/zval_ptr_dtor_nogc(/g" {} +
+                    sed -i "s/return zf->internal_function\.arg_info;/return (zend_internal_arg_info *)zf->internal_function.arg_info;/g" ext-src/swoole_runtime.cc
+                    sed -i "s/= zf->internal_function\.arg_info;/= (zend_internal_arg_info *)zf->internal_function.arg_info;/g" ext-src/swoole_runtime.cc
+                    sed -i "s/, zf->internal_function\.arg_info)/, (zend_internal_arg_info *)zf->internal_function.arg_info)/g" ext-src/swoole_runtime.cc
+                    sed -i "s/internal_function\.arg_info = rf->ori_arg_info;/internal_function.arg_info = (zend_arg_info *)rf->ori_arg_info;/g" ext-src/swoole_runtime.cc
+                    sed -i "s/internal_function\.arg_info = arg_info;/internal_function.arg_info = (zend_arg_info *)arg_info;/g" ext-src/swoole_runtime.cc
+                    sed -i "s/internal_function\.arg_info = copy_arginfo/internal_function.arg_info = (zend_arg_info *)copy_arginfo/g" ext-src/swoole_runtime.cc
                   fi
                   sed -i "s/sw_usleep(/usleep(/g" src/core/misc.cc 2>/dev/null || true
                 elif [[ "${MOD_NAME}" == "imagick" ]]; then
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
                     CONFIGURE_ARGS="--with-imagick=${COMMON}"
                   fi
+                elif [[ "${MOD_NAME}" == "redis" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.6/phpredis.patch
+                    sed -i "s/sapi_module.treat_data(PARSE_STRING, estrdup(save_path), &z_conf);/sapi_module.treat_data(PARSE_STRING, estrdup(ZSTR_VAL(save_path)), \&z_conf);/" redis_session.c
+                  fi
+                elif [[ "${MOD_NAME}" == "apcu" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    if [[ "${MOD_VERSION}" == "5.1.28" ]]; then
+                      patch -p0 < /work/runtime-v2/patch/php8.6/apcu-5.1.28.patch
+                    else
+                      patch -p0 < /work/runtime-v2/patch/php8.6/apcu.patch
+                    fi
+                  fi
+                elif [[ "${MOD_NAME}" == "mongodb" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    sed -i "s/IS_INTERNED(/ZSTR_IS_INTERNED(/g" src/contrib/php_array_api.h
+                    find . -name "*.c" -exec sed -i "s/zval_dtor(/zval_ptr_dtor_nogc(/g" {} +
+                    find . -name "*.c" -exec sed -i "s/ZVAL_IS_NULL(/Z_ISNULL_P(/g" {} +
+                    find . -name "*.c" -exec sed -i "s/zval_is_true(/zend_is_true(/g" {} +
+                  fi
                 elif [[ "${MOD_NAME}" == "memcache" ]]; then
                   if [[ "${HOST_SERIES}" == "8.5" && -f /work/runtime-v2/patch/php8.5/memcache.diff ]]; then
                     patch -p0 < /work/runtime-v2/patch/php8.5/memcache.diff
+                  elif [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.5/memcache.diff
+                    patch -p0 < /work/runtime-v2/patch/php8.6/memcache.patch
+                    sed -i "s/PS_FUNCS(memcache);/PS_OPEN_FUNC(memcache); PS_CLOSE_FUNC(memcache); PS_READ_FUNC(memcache); PS_WRITE_FUNC(memcache); PS_DESTROY_FUNC(memcache); PS_GC_FUNC(memcache); PS_CREATE_SID_FUNC(memcache); PS_VALIDATE_SID_FUNC(memcache);/" src/php_memcache.h
+                    sed -i "s|path = save_path;|path = ZSTR_VAL(save_path);|" src/memcache_session.c
+                    sed -i "s/PS_MOD(memcache)/\"memcache\", ps_open_memcache, ps_close_memcache, ps_read_memcache, ps_write_memcache, ps_delete_memcache, ps_gc_memcache, php_session_create_id, php_session_validate_sid, php_session_update_timestamp/" src/memcache_session.c
                   fi
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
                     CONFIGURE_ARGS="--with-zlib-dir=${COMMON}"
                   fi
                 elif [[ "${MOD_NAME}" == "memcached" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                    if [[ "${MOD_VERSION}" == "3.4.0" ]]; then
+                      patch -p0 < /work/runtime-v2/patch/php8.6/memcached-3.4.0.patch
+                    else
+                      patch -p0 < /work/runtime-v2/patch/php8.5/memcached.diff
+                      patch -p0 < /work/runtime-v2/patch/php8.6/memcached.patch
+                    fi
+                  fi
                   if [[ -f "${COMMON}/lib/libmemcached.so" ]]; then
                     mkdir -p /tmp/mc-lib
                     cp -a "${COMMON}/lib/libmemcached"*.so* /tmp/mc-lib/
@@ -250,6 +324,14 @@ jobs:
                   fi
                 fi
                 "${HOST_PREFIX}/bin/phpize"
+                if [[ "${MOD_NAME}" == "xdebug" && "${HOST_SERIES}" == "8.6" ]]; then
+                  sed -i "s/80500/80700/" configure
+                  patch -p0 < /work/runtime-v2/patch/php8.5/xdebug-3.4.3-php8.5.patch
+                  patch -p0 < /work/runtime-v2/patch/php8.6/xdebug-ini.patch
+                  find . -name "*.c" -exec sed -i "s/zval_dtor(/zval_ptr_dtor_nogc(/g" {} +
+                  sed -i "s/WRONG_PARAM_COUNT;/{ zend_wrong_param_count(); return; }/g" src/develop/php_functions.c
+                  sed -i "s/ZSTR_INIT_LITERAL(tmp_name, false)/zend_string_init(tmp_name, strlen(tmp_name), false)/g" src/profiler/profiler.c
+                fi
                 if [[ "${MOD_NAME}" == "swoole" && -z "${CONFIGURE_ARGS}" ]]; then
                   HELP_OUT="$(./configure --help 2>&1 || true)"
                   CONFIGURE_ARGS="--enable-openssl --enable-http2"

@@ -349,6 +349,7 @@ build_php() {
     7.3) patches=( "php-openssl3/openssl.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.3/icu.patch:p1" "php7.3/gd-configure-runtime-test.patch:p1" ) ;;
     7.4) patches=( "php-openssl3/openssl.patch:p1" "php7.4/gd-configure-runtime-test.patch:p1" "php7.4/libxml.patch:p1" ) ;;
     8.0) patches=( "php-openssl3/openssl.patch:p1" "php-openssl3/openssl-2.patch:p1" "php8.0/libxml.patch:p1" ) ;;
+    8.6) patches=( "php8.6/zend_portability-xtoffsetof.patch:p0" ) ;;
   esac
   for spec in "${patches[@]}"; do
     local pf="${spec%%:*}"
@@ -444,6 +445,9 @@ build_php() {
       php_cxxflags="${CXXFLAGS} -std=c++17"
       ;;
   esac
+  if [[ ! -x ./configure ]]; then
+    ./buildconf --force
+  fi
   env "${extra_env[@]}" \
     CFLAGS="${php_cflags}" \
     CXXFLAGS="${php_cxxflags}" \

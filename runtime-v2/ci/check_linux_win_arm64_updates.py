@@ -51,7 +51,7 @@ ACTIVE_SERIES = {
     "dotnetsdk": {"8", "9", "10"},
     "openjdk": {"17", "21"},
     "python": {"3.12", "3.13"},
-    "php": {"7.0", "7.1", "7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"},
+    "php": {"7.0", "7.1", "7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"},
 }
 
 
@@ -131,6 +131,8 @@ def mod_source_url(name: str, ver: str, modules_cfg: dict) -> str | None:
         return f"https://github.com/phalcon/cphalcon/archive/refs/tags/v{ver}.tar.gz"
     if name == "scws":
         return f"https://github.com/naizhao/scws/archive/refs/tags/v{ver}.tar.gz"
+    if name == "swoole" and ver == "6.2.0-dev":
+        return "https://github.com/swoole/swoole-src/archive/88fc55029c.tar.gz"
     if name == "redis":
         return f"https://pecl.php.net/get/redis-{ver}.tgz"
     return f"https://pecl.php.net/get/{name}-{ver}.tgz"
