@@ -4835,6 +4835,14 @@ PY
             --with-charset=utf8 --with-collation=utf8_general_ci --enable-local-infile \
             --with-ssl=bundled --without-embedded-server --with-comment='ServBay.dev' --without-debug
         if [[ $? -ne 0 ]]; then log_message "ERROR" "MySQL 5.1 configure failed."; cd "$SERVBAY_BUILD_DIR"; return 1; fi
+        # Xcode 26 / modern clang causes MySQL 5.1's ancient accept() probe to fall back
+        # to `int` instead of `socklen_t`, breaking mysqld.cc accept()/getsockname().
+        for cfg_h in include/config.h include/my_config.h; do
+            if [[ -f "$cfg_h" ]] && grep -q '#define SOCKET_SIZE_TYPE int' "$cfg_h"; then
+                log_message "INFO" "Patching ${cfg_h}: SOCKET_SIZE_TYPE int -> socklen_t"
+                sed -i '' 's/#define SOCKET_SIZE_TYPE int/#define SOCKET_SIZE_TYPE socklen_t/' "$cfg_h"
+            fi
+        done
         
         log_message "INFO" "Compiling and installing MySQL 5.1..."
         make -j${CPU_NUMBER} && make install
