@@ -4769,6 +4769,29 @@ build_mysql() {
         sed -i '' 's/defined(MACOS) || defined(TARGET_OS_MAC)/defined(MACOS)/' "$zutil_h"
     fi
 
+    # Fix Xcode 26 / Clang 19+ libc++ [-Winvalid-specialization] in MySQL 8.0-8.3 Router:
+    # router/src/harness/include/mysql/harness/stdx/expected.h specializes
+    # std::is_default_constructible<std::unique_ptr<T, void (*)(T *)>>, which modern libc++
+    # already evaluates to false natively and marks _LIBCPP_NO_SPECIALIZATIONS.
+    local expected_h="router/src/harness/include/mysql/harness/stdx/expected.h"
+    if [[ -f "$expected_h" ]] && grep -q 'struct is_default_constructible<std::unique_ptr' "$expected_h"; then
+        log_message "INFO" "Patching ${expected_h} to guard std::is_default_constructible specialization for libc++..."
+        python3 - "$expected_h" <<'PY'
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+pat = re.compile(r'(namespace\s+std\s*\{\s*template\s*<[^>]+>\s*struct\s+is_default_constructible<std::unique_ptr[^}]+\};\s*\})', re.DOTALL)
+new_s, n = pat.subn(r'#if !defined(_LIBCPP_VERSION)\n\1\n#endif', s)
+if n:
+    p.write_text(new_s)
+    print(f"Guarded {n} std::is_default_constructible specialization(s) in {p}")
+else:
+    p.write_text('#if defined(__clang__)\n#pragma clang diagnostic ignored "-Winvalid-specialization"\n#endif\n' + s)
+    print(f"Added clang diagnostic pragma fallback in {p}")
+PY
+    fi
+
     # 4. Configure and Compile.
     if [[ "$version_major" == "5.1" ]]; then
         # --- Handle ancient ./configure based build ---
