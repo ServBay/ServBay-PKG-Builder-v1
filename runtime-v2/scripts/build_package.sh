@@ -374,7 +374,7 @@ get_download_url() {
             fi
             echo "https://ftp.postgresql.org/pub/source/v${pg_url_version}/${pg_filename}" ;;
         "php")
-            if [[ "$version" =~ ^8\.6\.0 ]]; then
+            if [[ "$version" =~ ^8\.6\.0(alpha|beta|RC|-dev) ]]; then
                 # Special case for alpha/dev versions from GitHub
                 echo "https://github.com/php/php-src/archive/${sourceFilename}"
             elif [[ "$version" =~ ^8\.5\.0 ]]; then
@@ -6285,7 +6285,9 @@ _get_php_build_config() {
             PHP_CONFIGURE_ARGS=( "${common_args[@]}" "--enable-gd" "--with-jpeg" "--with-webp" "--with-freetype" "--with-sodium=${SERVBAY_COMMON_PATH}" )
             PHP_CONFIGURE_ARGS=( ${PHP_CONFIGURE_ARGS[@]/--with-imap=*/} )
             PHP_CONFIGURE_ARGS=( ${PHP_CONFIGURE_ARGS[@]/--with-imap-ssl=*/} )
-            PHP_PRE_BUILD_CMDS=( "./buildconf --force" )
+            if [[ "$version" =~ (alpha|beta|RC|-dev) ]]; then
+                PHP_PRE_BUILD_CMDS=( "./buildconf --force" )
+            fi
             PHP_MODS=( [phpredis]="6.2.0" [memcache]="8.0" [memcached]="3.2.0" [xdebug]="3.4.3" [apcu]="5.1.24" [mongodb]="1.19.1" [scws]="1.2.4-pre" [imagick]="3.7.0" [swoole]="6.1.6" [phalcon]="5.9.3" [imap]="1.0.3" [sqlsrv]="5.12.0" [pdo_sqlsrv]="5.12.0" )
             ;;
         "8.5")
