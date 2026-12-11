@@ -453,14 +453,14 @@ build_php() {
     CXXFLAGS="${php_cxxflags}" \
     LIBS="-ltinfo -lsharpyuv -lm -lpthread ${LIBS:-}" \
     WEBP_CFLAGS="-I${COMMON}/include" \
-    WEBP_LIBS="-L${COMMON}/lib -lwebp -lsharpyuv -lm -lpthread" \
+    WEBP_LIBS="-L${COMMON}/lib -lwebpdemux -lwebpmux -lwebp -lsharpyuv -lm -lpthread" \
     LIBZIP_CFLAGS="-I${COMMON}/include" \
     LIBZIP_LIBS="-L${COMMON}/lib -lzip -llzma -lzstd -lbz2 -lz -L${OPENSSL_PREFIX}/lib -lcrypto" \
     ./configure "${cfg_args[@]}" || { grep -n -C 15 'WebPGetInfo' config.log >&2 || tail -n 60 config.log >&2; exit 1; }
   case "${series}" in
     7.*|8.0) sed -i 's/-std=c++11/-std=c++17/g' Makefile ;;
   esac
-  sed -i 's/-lwebp\b/-lwebp -lsharpyuv -lm -lpthread/g; s/-lzip\b/-lzip -llzma -lzstd -lbz2 -lz/g' Makefile
+  sed -i 's/-lwebp\b/-lwebpdemux -lwebpmux -lwebp -lsharpyuv -lm -lpthread/g; s/-lzip\b/-lzip -llzma -lzstd -lbz2 -lz/g' Makefile
   make -j"${JOBS}"
   make install
 }
