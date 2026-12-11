@@ -4809,6 +4809,18 @@ PY
                     "$mix_hdr"
             fi
         done
+        # Boost 1.59 (MySQL 5.7): boost::integral_constant still inherits from mpl::integral_c,
+        # so give the 3 mixture enums a fixed `: int` underlying type so value - 1 / value + 1
+        # stay valid constant expressions under Clang 18+/Xcode 26 ([dcl.enum]/8).
+        for enum_hdr in \
+            "${boost_dir}/boost/numeric/conversion/int_float_mixture_enum.hpp" \
+            "${boost_dir}/boost/numeric/conversion/sign_mixture_enum.hpp" \
+            "${boost_dir}/boost/numeric/conversion/udt_builtin_mixture_enum.hpp"; do
+            if [[ -f "$enum_hdr" ]] && grep -qE 'enum [a-z_]+_enum[[:space:]]*$' "$enum_hdr"; then
+                log_message "INFO" "Patching ${enum_hdr} (fixed : int underlying type for Xcode 26)..."
+                sed -i '' -E 's/(enum [a-z_]+_enum)[[:space:]]*$/\1 : int/' "$enum_hdr"
+            fi
+        done
     done
 
     # 4. Configure and Compile.
