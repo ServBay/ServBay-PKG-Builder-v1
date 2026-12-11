@@ -4958,7 +4958,6 @@ build_mariadb() {
     log_message "INFO" "Configuring MariaDB v${version} with CMake..."
     local cmake_args=(
         "-DCMAKE_INSTALL_PREFIX=${prefix}"
-        "-DCURSES_INCLUDE_PATH=${SERVBAY_COMMON_INCLUDE_PATH}/ncursesw"
         "-DMYSQL_DATADIR=${SERVBAY_DB_PATH}/mariadb/${version_major}"
         "-DMYSQL_UNIX_ADDR=${SERVBAY_TMP_PATH}/mariadb-${version_major}.sock"
         "-DDEFAULT_SYSCONFDIR=${SERVBAY_ETC_PATH}/mariadb/${version_major}"
@@ -4987,6 +4986,13 @@ build_mariadb() {
         "-DCMAKE_OSX_ARCHITECTURES=$(echo "$BUILD_CPU_ARCH" | awk '{print $2}')"
         "-DCOMPILATION_COMMENT='ServBay.dev'"
     )
+
+    # Only override CURSES_INCLUDE_PATH when ServBay ncursesw/curses.h actually exists;
+    # otherwise CMake 4.x FindCurses leaves CURSES_HAVE_CURSES_H unset against macOS SDK
+    # libcurses.tbd and client/mysql.cc fails with undeclared chtype/A_BOLD/setupterm.
+    if [[ -f "${SERVBAY_COMMON_INCLUDE_PATH}/ncursesw/curses.h" ]]; then
+        cmake_args+=("-DCURSES_INCLUDE_PATH=${SERVBAY_COMMON_INCLUDE_PATH}/ncursesw")
+    fi
 
     # ODBC: 禁用 CONNECT 引擎的 ODBC 支持，避免链接到 Homebrew 的 unixodbc
     cmake_args+=("-DCONNECT_WITH_ODBC=OFF")
