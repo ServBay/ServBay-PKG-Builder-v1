@@ -3657,10 +3657,21 @@ build_minio() {
     use_pinned_go_1_26 || return 1
 
     # Build the MinIO binary with version information.
-    log_message "INFO" "Building MinIO binary..."
-    go build -ldflags="-s -w -X github.com/minio/minio/cmd.Version=${version} -X github.com/minio/minio/cmd.ReleaseTag=${version} -X github.com/minio/minio/cmd.CommitID=SERVBAY-${version} -X github.com/minio/minio/cmd.CopyrightYear=$(date +%Y)" -o "${bin_dir}/minio"
+    # Match upstream MinIO Makefile (CGO_ENABLED=0 -tags kqueue -trimpath):
+    # building with cgo on macOS pulls in github.com/shoenig/go-m1cpu@v0.1.6's
+    # IOKit init() which SIGSEGVs on newer Apple Silicon / macOS 26.
+    log_message "INFO" "Building MinIO binary (CGO_ENABLED=0, matching upstream Makefile)..."
+    CGO_ENABLED=0 go build -tags kqueue -trimpath -ldflags="-s -w -X github.com/minio/minio/cmd.Version=${version} -X github.com/minio/minio/cmd.ReleaseTag=${version} -X github.com/minio/minio/cmd.CommitID=SERVBAY-${version} -X github.com/minio/minio/cmd.CopyrightYear=$(date +%Y)" -o "${bin_dir}/minio"
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "MinIO 'go build' failed."
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+
+    # Smoke-test the produced binary so a crash-on-launch (e.g. cgo init SIGSEGV) never ships.
+    log_message "INFO" "Smoke-testing built MinIO binary (--version)..."
+    if ! "${bin_dir}/minio" --version; then
+        log_message "ERROR" "MinIO smoke test (--version) failed."
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
