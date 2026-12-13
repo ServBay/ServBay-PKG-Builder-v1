@@ -429,6 +429,23 @@ def stage_prebuilt_archive(
             else:
                 raise ValueError(f"Unsupported stage_mode: {spec.stage_mode}")
 
+    # Prune foreign-OS / foreign-arch jline-native & jansi-native libraries bundled in Maven 3.10+
+    if name == "maven":
+        keep_arch = "arm64" if arch == "arm64" else "x86_64"
+        for native_root_name in ("jline-native", "jansi-native"):
+            native_root = payload_root / "lib" / native_root_name
+            if not native_root.is_dir():
+                continue
+            for os_dir in list(native_root.iterdir()):
+                if not os_dir.is_dir():
+                    continue
+                if os_dir.name != "Linux":
+                    shutil.rmtree(os_dir, ignore_errors=True)
+                    continue
+                for arch_dir in list(os_dir.iterdir()):
+                    if arch_dir.is_dir() and arch_dir.name != keep_arch:
+                        shutil.rmtree(arch_dir, ignore_errors=True)
+
     # Ensure entrypoint is present and executable (when non-PHP script)
     entrypoint = Path(staged_root).resolve() / layout["entrypoint"]["path"]
     if not entrypoint.exists():

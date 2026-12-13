@@ -84,6 +84,8 @@ CROSS_TARGET_SHIM_PARTS = (
     "/pip/_vendor/distlib/",
     "/jansi-native/Windows/x86/",
     "/jansi-native/Windows/x86_64/",
+    "/jline-native/Windows/x86/",
+    "/jline-native/Windows/x86_64/",
     "/usr/bin/",
     "/usr/lib/",
     "/usr/libexec/",
