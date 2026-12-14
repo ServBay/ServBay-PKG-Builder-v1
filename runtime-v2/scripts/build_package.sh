@@ -4081,6 +4081,54 @@ build_rust() {
         return 1
     fi
 
+    # 3b. Install the opposite macOS target stdlib so arm64/x86_64 Macs can
+    # cross-compile Universal macOS binaries without rustup.
+    local cross_target=""
+    if [[ "$sourceFilename" == *aarch64-apple-darwin* ]]; then
+        cross_target="x86_64-apple-darwin"
+    elif [[ "$sourceFilename" == *x86_64-apple-darwin* ]]; then
+        cross_target="aarch64-apple-darwin"
+    fi
+    if [[ -n "$cross_target" ]]; then
+        local cross_file="rust-std-${version}-${cross_target}.tar.xz"
+        local cross_url="https://static.rust-lang.org/dist/${cross_file}"
+        local cross_tmp
+        cross_tmp="$(mktemp -d)"
+        log_message "INFO" "Installing cross-compilation stdlib (${cross_target}) from ${cross_url}..."
+        if ! curl --fail --location --retry 3 --retry-delay 2 -sS "${cross_url}" -o "${cross_tmp}/${cross_file}"; then
+            log_message "ERROR" "Failed to download ${cross_url}."
+            rm -rf "${cross_tmp}"
+            cd "$SERVBAY_BUILD_DIR"
+            return 1
+        fi
+        if ! tar -xf "${cross_tmp}/${cross_file}" -C "${cross_tmp}" --strip-components=1; then
+            log_message "ERROR" "Failed to extract ${cross_file}."
+            rm -rf "${cross_tmp}"
+            cd "$SERVBAY_BUILD_DIR"
+            return 1
+        fi
+        if ! (cd "${cross_tmp}" && ./install.sh --prefix="${prefix}" --disable-ldconfig); then
+            log_message "ERROR" "Failed to install rust-std for ${cross_target}."
+            rm -rf "${cross_tmp}"
+            cd "$SERVBAY_BUILD_DIR"
+            return 1
+        fi
+        if ! find "${prefix}/lib/rustlib/${cross_target}/lib" -maxdepth 1 -name 'libstd-*.rlib' 2>/dev/null | grep -q .; then
+            log_message "ERROR" "Cross-compilation stdlib missing libstd-*.rlib for ${cross_target}."
+            rm -rf "${cross_tmp}"
+            cd "$SERVBAY_BUILD_DIR"
+            return 1
+        fi
+        if ! "${prefix}/bin/rustc" --target "${cross_target}" --crate-type bin -o "${cross_tmp}/cross-smoke" - <<<'fn main() {}'; then
+            log_message "ERROR" "Cross-compilation smoke test failed for ${cross_target}."
+            rm -rf "${cross_tmp}"
+            cd "$SERVBAY_BUILD_DIR"
+            return 1
+        fi
+        rm -rf "${cross_tmp}"
+        log_message "INFO" "Verified cross-compilation stdlib (${cross_target})."
+    fi
+
     # Clean up documentation
     log_message "INFO" "Cleaning up documentation..."
     trash_path "${prefix}/share/doc"
