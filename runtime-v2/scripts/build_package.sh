@@ -3872,49 +3872,104 @@ build_git() {
         return 1
     fi
 
-    log_message "INFO" "Configuring Git ${version}..."
+    # Git on macOS requires Apple's system /usr/lib/libiconv.2.dylib for UTF-8-MAC
+    # (NFD <-> NFC precompose_utf8). ServBay Runtime's GNU libiconv does not support
+    # UTF-8-MAC and causes "fatal: iconv_open(UTF-8,UTF-8-MAC) failed" on NFD paths.
+    # Isolate only iconv.h + libiconv/libcharset .tbd from macOS SDK so git links
+    # /usr/lib/libiconv.2.dylib while keeping openssl/pcre2/zlib/zstd/lzma/libintl
+    # on ServBay Runtime.
+    local _git_sdk_path="${SDK_PATH:-$(xcrun --sdk macosx --show-sdk-path)}"
+    local _git_sys_iconv_dir=$(mktemp -d)
+    mkdir -p "${_git_sys_iconv_dir}/include" "${_git_sys_iconv_dir}/lib"
+    ln -s "${_git_sdk_path}/usr/include/iconv.h" "${_git_sys_iconv_dir}/include/iconv.h"
+    ln -s "${_git_sdk_path}/usr/lib/libiconv.tbd" "${_git_sys_iconv_dir}/lib/libiconv.tbd"
+    ln -s "${_git_sdk_path}/usr/lib/libiconv.2.tbd" "${_git_sys_iconv_dir}/lib/libiconv.2.tbd"
+    if [[ -e "${_git_sdk_path}/usr/lib/libcharset.1.tbd" ]]; then
+        ln -s "${_git_sdk_path}/usr/lib/libcharset.1.tbd" "${_git_sys_iconv_dir}/lib/libcharset.1.tbd"
+    fi
+    if [[ -e "${_git_sdk_path}/usr/lib/libcharset.tbd" ]]; then
+        ln -s "${_git_sdk_path}/usr/lib/libcharset.tbd" "${_git_sys_iconv_dir}/lib/libcharset.tbd"
+    fi
+    local _git_cppflags="-I${_git_sys_iconv_dir}/include ${CPPFLAGS}"
+    local _git_cflags="-I${_git_sys_iconv_dir}/include ${CFLAGS}"
+    local _git_ldflags="-L${_git_sys_iconv_dir}/lib ${LDFLAGS}"
+
+    log_message "INFO" "Configuring Git ${version} (system /usr/lib/libiconv.2.dylib for UTF-8-MAC)..."
     make configure
     ./configure \
         --prefix="${prefix}" \
         --with-openssl="${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}" \
         --with-libpcre2 \
-        --with-iconv="${SERVBAY_COMMON_PATH}" \
-        CFLAGS="${CFLAGS}" \
-        LDFLAGS="${LDFLAGS}"
+        --with-iconv=yes \
+        CPPFLAGS="${_git_cppflags}" \
+        CFLAGS="${_git_cflags}" \
+        LDFLAGS="${_git_ldflags}"
     
     if [[ $? -ne 0 ]]; then
+        rm -rf "${_git_sys_iconv_dir}"
         log_message "ERROR" "Git 'configure' failed."
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
 
     log_message "INFO" "Compiling Git ${version} (with RUNTIME_PREFIX=YesPlease)..."
-    make -j${CPU_NUMBER} RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_RUST=1 CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
+    make -j${CPU_NUMBER} RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_RUST=1 CPPFLAGS="${_git_cppflags}" CFLAGS="${_git_cflags}" LDFLAGS="${_git_ldflags}"
     if [[ $? -ne 0 ]]; then
+        rm -rf "${_git_sys_iconv_dir}"
         log_message "ERROR" "Git 'make' failed."
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
 
     log_message "INFO" "Installing Git ${version}..."
-    make install RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_RUST=1
+    make install RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_RUST=1 CPPFLAGS="${_git_cppflags}" CFLAGS="${_git_cflags}" LDFLAGS="${_git_ldflags}"
     if [[ $? -ne 0 ]]; then
+        rm -rf "${_git_sys_iconv_dir}"
         log_message "ERROR" "Git 'make install NO_RUST=1' failed."
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
+    local _git_sys_iconv_tag="${_git_sys_iconv_dir}"
+    rm -rf "${_git_sys_iconv_dir}"
 
-    # Verify Git RUNTIME_PREFIX works from a relocated directory
+    # Verify Git links macOS system /usr/lib/libiconv.2.dylib (not ServBay GNU libiconv) and leaks no temp RPATH
+    local _git_otool_l=$(otool -L "${prefix}/bin/git")
+    if ! echo "${_git_otool_l}" | grep -q "/usr/lib/libiconv.2.dylib" || echo "${_git_otool_l}" | grep -qE "(common/lib|@loader_path).*libiconv"; then
+        log_message "ERROR" "Git libiconv linkage verification failed (expected /usr/lib/libiconv.2.dylib):\n${_git_otool_l}"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+    if otool -l "${prefix}/bin/git" | grep -qF "${_git_sys_iconv_tag}"; then
+        log_message "ERROR" "Git binary leaked temporary iconv shim path into load commands: ${_git_sys_iconv_tag}"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+    log_message "INFO" "Verified Git links system /usr/lib/libiconv.2.dylib with zero temp RPATH leaks"
+
+    # Verify Git RUNTIME_PREFIX and UTF-8-MAC (NFD) precomposeunicode from a relocated directory
     local _git_probe_dir=$(mktemp -d)
     cp -R "${prefix}" "${_git_probe_dir}/git"
     local _probe_exec_path=$("${_git_probe_dir}/git/bin/git" --exec-path)
-    rm -rf "${_git_probe_dir}"
     if [[ "${_probe_exec_path}" != *"/${_git_probe_dir:t}/git/libexec/git-core" ]]; then
+        rm -rf "${_git_probe_dir}"
         log_message "ERROR" "Git RUNTIME_PREFIX verification failed: --exec-path returned '${_probe_exec_path}'"
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
-    log_message "INFO" "Verified Git RUNTIME_PREFIX: relocated --exec-path resolves dynamically (${_probe_exec_path})"
+    local _git_nfd_repo="${_git_probe_dir}/nfd-repo"
+    mkdir -p "${_git_nfd_repo}"
+    "${_git_probe_dir}/git/bin/git" -C "${_git_nfd_repo}" init -q
+    /usr/bin/python3 -c 'import os, sys, unicodedata; open(os.path.join(sys.argv[1], unicodedata.normalize("NFD", "测试é.txt")), "w").write("ok\n")' "${_git_nfd_repo}"
+    local _nfd_status_out
+    _nfd_status_out=$("${_git_probe_dir}/git/bin/git" -C "${_git_nfd_repo}" -c core.precomposeunicode=true status --short 2>&1)
+    local _nfd_rc=$?
+    rm -rf "${_git_probe_dir}"
+    if [[ $_nfd_rc -ne 0 ]] || [[ "${_nfd_status_out}" == *"iconv_open"* ]]; then
+        log_message "ERROR" "Git UTF-8-MAC (NFD) verification failed (rc=${_nfd_rc}): ${_nfd_status_out}"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+    log_message "INFO" "Verified Git RUNTIME_PREFIX (${_probe_exec_path}) and UTF-8-MAC NFD precomposeunicode support"
 
     # Clean up documentation
     log_message "INFO" "Cleaning up documentation..."
