@@ -2,9 +2,9 @@ name: Check & Build Updates (Linux v2 Dual-Arch + Windows x64/ARM64 v2)
 
 on:
   schedule:
-    # Daily at 19:30 UTC (03:30 Beijing), 90 minutes after check-updates.yml (18:00 UTC)
-    # refreshes runtime-v2/config/packages.conf, modules.json, and Windows v1 packages.
-    - cron: '30 19 * * *'
+    # Daily at 19:47 UTC (03:47 Beijing; off half-hour to reduce GitHub cron delay),
+    # ~84 minutes after check-updates.yml (18:23 UTC) refreshes packages.conf, modules.json, and Windows v1.
+    - cron: '47 19 * * *'
   workflow_dispatch:
     inputs:
       scope:
