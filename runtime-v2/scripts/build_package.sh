@@ -4083,11 +4083,17 @@ build_rust() {
 
     # 3b. Install the opposite macOS target stdlib so arm64/x86_64 Macs can
     # cross-compile Universal macOS binaries without rustup.
+    # Note: $sourceFilename is standardized (rust-<ver>.tar.gz), so detect the
+    # host target directly from the installed lib/rustlib directory.
     local cross_target=""
-    if [[ "$sourceFilename" == *aarch64-apple-darwin* ]]; then
+    if [[ -d "${prefix}/lib/rustlib/aarch64-apple-darwin" && ! -d "${prefix}/lib/rustlib/x86_64-apple-darwin" ]]; then
         cross_target="x86_64-apple-darwin"
-    elif [[ "$sourceFilename" == *x86_64-apple-darwin* ]]; then
+    elif [[ -d "${prefix}/lib/rustlib/x86_64-apple-darwin" && ! -d "${prefix}/lib/rustlib/aarch64-apple-darwin" ]]; then
         cross_target="aarch64-apple-darwin"
+    else
+        log_message "ERROR" "Unable to determine opposite macOS Rust cross-target under ${prefix}/lib/rustlib."
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
     fi
     if [[ -n "$cross_target" ]]; then
         local cross_file="rust-std-${version}-${cross_target}.tar.xz"
