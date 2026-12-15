@@ -2,9 +2,8 @@ name: check-updates
 
 on:
   schedule:
-    # Daily at 18:23 UTC (02:23 Beijing; off top-of-hour to reduce GitHub cron delay).
-    # Checking daily keeps each run's update batch small vs a weekly cadence.
-    - cron: '23 18 * * *'
+    # Temporary live cron verification: 09:48 UTC (17:48 Beijing, +10m from 17:38); restore to daily after verifying.
+    - cron: '48 9 * * *'
   workflow_dispatch:
     inputs:
       runtime_version:
