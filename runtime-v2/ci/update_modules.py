@@ -78,6 +78,9 @@ def refresh_modules(profile, host_versions, fetch_bytes):
                 for version in versions:
                     if version.split('.')[:line_parts] != line or updater.compare_versions(version, current) <= 0:
                         continue
+                    # cphalcon 5.9+ dropped PHP 8.0 (composer.json requires php >=8.1) and segfaults on PHP 8.0 MINIT.
+                    if host_type == 'php' and series == '8.0' and recipe == 'phalcon' and updater.compare_versions(version, '5.8.0') > 0:
+                        continue
                     if discovery['type'] == 'pecl':
                         if series not in host_versions:
                             raise ValueError('The actual selected PHP host version is missing: ' + series)

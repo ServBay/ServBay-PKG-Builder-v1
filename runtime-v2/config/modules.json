@@ -323,7 +323,7 @@
         "imagick": "3.8.1",
         "memcache": "8.2",
         "memcached": "3.4.0",
-        "phalcon": "5.23.0",
+        "phalcon": "5.8.0",
         "swoole": "5.1.8",
         "mongodb": "1.20.1",
         "xdebug": "3.5.3",
