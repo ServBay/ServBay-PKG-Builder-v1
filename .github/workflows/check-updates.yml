@@ -1,10 +1,9 @@
 name: check-updates
 
 on:
-  schedule:
-    # Daily at 18:00 UTC (02:00 Beijing). Checking daily keeps each run's update
-    # batch small, avoiding a large one-shot compile backlog vs a weekly cadence.
-    - cron: '0 18 * * *'
+  # Daily schedule is driven by Cloudflare Worker `servbay-pkg-cron-dispatcher`
+  # (infra/cf-cron-worker/, 18:00 UTC / 02:00 Beijing) via workflow_dispatch
+  # to avoid GitHub Actions org-level `on: schedule` throttling.
   workflow_dispatch:
     inputs:
       runtime_version:

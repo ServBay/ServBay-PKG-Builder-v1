@@ -1,0 +1,19 @@
+name = "servbay-pkg-cron-dispatcher"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[observability]
+enabled = true
+
+[vars]
+GITHUB_REPO = "ServBay/ServBay-PKG-Builder-v1"
+GITHUB_REF = "main"
+MAX_DISPATCHES = "30"
+CRON_CHECK_UPDATES = "0 18 * * *"
+CRON_LINUX_WIN = "30 19 * * *"
+
+[triggers]
+# 18:00 UTC (02:00 Beijing): check-updates.yml (v1 + refresh-v2 macOS v2)
+# 19:30 UTC (03:30 Beijing): check-updates-v2-linux-win-arm64.yml (Linux dual-arch + Windows x64/ARM64 v2)
+crons = ["0 18 * * *", "30 19 * * *"]
