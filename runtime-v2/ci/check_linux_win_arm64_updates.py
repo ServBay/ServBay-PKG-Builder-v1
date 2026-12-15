@@ -623,11 +623,20 @@ def main() -> int:
         print("=== Checking Windows x64 v2 Ordinary Packages (v1 -> v2 incremental) ===", flush=True)
         win_v1_x64 = fetch_package_catalog("windows", "x64", "v1", raw_major=True)
         win_v2_x64_raw = fetch_package_catalog("windows", "x86_64", "v2", raw_major=True)
-        for (pkg, ser), row1 in sorted(win_v1_x64.items()):
+        # Align major mapping with runtime-windows/ci/select_v2_update.py (e.g. cloudflared -> "0")
+        import importlib.util as _ilu
+        _pm_spec = _ilu.spec_from_file_location("servbay_package_meta", REPO_ROOT / "runtime/ci/package_meta.py")
+        _pm_mod = _ilu.module_from_spec(_pm_spec)
+        _pm_spec.loader.exec_module(_pm_mod)
+        for (pkg, raw_ser), row1 in sorted(win_v1_x64.items()):
             if pkg not in WIN_X64_INCREMENTAL_SUPPORTED:
                 continue
             v1_ver = str(row1["latestVersion"])
-            row2 = win_v2_x64_raw.get((pkg, ser))
+            try:
+                ser = str(_pm_mod.package_metadata(pkg, v1_ver)["major"])
+            except Exception:
+                ser = str(raw_ser)
+            row2 = win_v2_x64_raw.get((pkg, ser)) or win_v2_x64_raw.get((pkg, raw_ser))
             if row2 and version_key(row2["latestVersion"]) >= version_key(v1_ver):
                 continue
             # Only auto-upgrade series that already exist in v2 (or single-series packages)
