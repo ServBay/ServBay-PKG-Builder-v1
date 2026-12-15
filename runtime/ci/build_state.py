@@ -1,4 +1,3 @@
-import tempfile
 #!/usr/bin/env python3
 """Persistent public build state, independent of release registration."""
 
@@ -12,6 +11,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
 import time
 import zipfile
 
@@ -300,25 +301,103 @@ def validate_state(state):
             _validate_reservation(unit["reservation"])
 
 
-def plan_pending(state, records):
+def fetch_live_catalog_packages(catalog_url, arches=("arm64", "x86_64"), os_name="macOS", runtime_version="v2",
+                                timeout=20, fetch_json=None):
+    """Return {(name, version, arch)} currently live in the public ServBay catalog API.
+
+    Fail-open on transient network/HTTP errors: returns None so planning falls back
+    without blocking legitimate builds.
+    """
+    if not catalog_url:
+        return None
+    import urllib.parse
+    import urllib.request
+
+    def _default_fetch(url):
+        req = urllib.request.Request(url, headers={"User-Agent": "ServBay-Builder-Plan/2.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    getter = fetch_json or _default_fetch
+    live = set()
+    for arch in arches:
+        qs = urllib.parse.urlencode({
+            "uid": "00000000-0000-0000-0000-000000000000",
+            "app_version": "2.0.0",
+            "os": os_name,
+            "cpu_arch": arch,
+            "runtime_version": runtime_version,
+        })
+        sep = "&" if "?" in catalog_url else "?"
+        url = f"{catalog_url}{sep}{qs}"
+        try:
+            payload = getter(url)
+        except Exception as error:
+            print(f"warning: live catalog query failed for {os_name}/{arch}: {error}", file=sys.stderr)
+            return None
+        packages = (payload.get("data") or {}).get("packages") if isinstance(payload, dict) else None
+        if not isinstance(packages, list):
+            print(f"warning: unexpected live catalog payload for {os_name}/{arch}", file=sys.stderr)
+            return None
+        for pkg in packages:
+            name = pkg.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            for row in pkg.get("versions") or []:
+                version = str(row.get("latestVersion") or "")
+                if version:
+                    live.add((name, version, arch))
+                for hist in row.get("historyVersions") or row.get("versions") or []:
+                    hv = str(hist.get("version") if isinstance(hist, dict) else hist)
+                    if hv:
+                        live.add((name, hv, arch))
+    return live
+
+
+def plan_pending(state, records, *, active_only=False, live_packages=None):
     validate_state(state)
     planned = copy.deepcopy(state)
+    active_keys = set()
     for record in records:
         public = clean_record(record)
         key = identity(public)
+        active_keys.add(key)
+        is_live_r0 = (
+            live_packages is not None
+            and public.get("kind") == "package"
+            and public.get("build_revision", 0) == 0
+            and (public["name"], public["version"], public["arch"]) in live_packages
+        )
         if key not in planned["units"]:
+            if is_live_r0:
+                continue
             planned["units"][key] = {"record": public, "status": "discovered", "consecutive_failures": 0}
         else:
             planned["units"][key]["record"] = public
-    include, blocked = [], []
+    include, blocked, skipped_superseded, skipped_live = [], [], [], []
     for key, unit in planned["units"].items():
         if unit["status"] == "build-ready":
+            continue
+        rec = unit["record"]
+        if active_only and rec.get("kind") == "package" and key not in active_keys:
+            skipped_superseded.append(key)
+            continue
+        if (live_packages is not None and rec.get("kind") == "package"
+                and rec.get("build_revision", 0) == 0
+                and (rec["name"], rec["version"], rec["arch"]) in live_packages):
+            skipped_live.append(key)
             continue
         if unit["consecutive_failures"] >= 3:
             blocked.append(key)
         else:
-            include.append(copy.deepcopy(unit["record"]))
-    return {"state": planned, "include": include, "blocked": blocked}
+            include.append(copy.deepcopy(rec))
+    return {
+        "state": planned,
+        "include": include,
+        "blocked": blocked,
+        "skipped_superseded": skipped_superseded,
+        "skipped_live": skipped_live,
+    }
 
 
 def record_result(state, unit_identity, result):
@@ -424,8 +503,9 @@ def persist_results(records, artifacts, producer, artifact_dir, read_state, writ
                     read_state, write_state)
 
 
-def persist_plan(records, read_state, write_state):
-    return _persist(lambda state: plan_pending(state, records), read_state, write_state)
+def persist_plan(records, read_state, write_state, *, active_only=False, live_packages=None):
+    return _persist(lambda state: plan_pending(state, records, active_only=active_only, live_packages=live_packages),
+                    read_state, write_state)
 
 
 def _persist(operation, read_state, write_state, attempts=6, sleep=time.sleep):
@@ -653,6 +733,10 @@ def main():
     plan.add_argument("--matrix", required=True)
     plan.add_argument("--repository")
     plan.add_argument("--persist", action="store_true")
+    plan.add_argument("--active-only", action="store_true",
+                      help="Only schedule package units present in --records (do not resurrect superseded versions)")
+    plan.add_argument("--catalog-url",
+                      help="Public ServBay catalog API URL; skip r0 package units already live in the catalog")
     reserve = sub.add_parser("reserve")
     reserve.add_argument("--state", required=True)
     reserve.add_argument("--records", required=True)
@@ -682,15 +766,26 @@ def main():
     state = json.loads(state_path.read_text())
     if args.command == "plan":
         records = json.loads(Path(args.records).read_text())
+        live_packages = fetch_live_catalog_packages(args.catalog_url) if args.catalog_url else None
         if args.persist:
             if not args.repository or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository):
                 raise ValueError("Persisting build discovery requires its own GitHub repository")
-            planned = persist_plan(records["include"], *github_state_store(args.repository, "runtime-v2/config/build-state.json"))
+            planned = persist_plan(
+                records["include"],
+                *github_state_store(args.repository, "runtime-v2/config/build-state.json"),
+                active_only=args.active_only,
+                live_packages=live_packages,
+            )
         else:
-            planned = plan_pending(state, records["include"])
+            planned = plan_pending(state, records["include"], active_only=args.active_only, live_packages=live_packages)
         state = planned["state"]
         Path(args.matrix).write_text(json.dumps({"include": planned["include"]}, indent=2) + "\n")
-        print(json.dumps({"pending": len(planned["include"]), "blocked": planned["blocked"]}))
+        print(json.dumps({
+            "pending": len(planned["include"]),
+            "blocked": planned["blocked"],
+            "skipped_superseded": len(planned["skipped_superseded"]),
+            "skipped_live": len(planned["skipped_live"]),
+        }))
     elif args.command == "reserve":
         rows = json.loads(Path(args.records).read_text())["include"]
         reserved = reserve_github(rows, _producer_argument(args.producer), args.repository, args.artifact_dir, max_groups=args.max_groups,

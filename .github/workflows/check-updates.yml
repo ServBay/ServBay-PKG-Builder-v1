@@ -204,11 +204,13 @@ jobs:
         if: ${{ steps.mode.outputs.runtime_version == 'v2' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PACKAGE_CATALOG_URL: ${{ vars.PACKAGE_CATALOG_URL || 'https://www.servbay.com/api/v1/package' }}
         run: |
           set -euo pipefail
           python3 runtime/ci/build_state.py plan --state runtime-v2/config/build-state.json \
             --records macos-desired.json --matrix macos-matrix.json \
-            --repository "$GITHUB_REPOSITORY" --persist
+            --repository "$GITHUB_REPOSITORY" --persist \
+            --active-only --catalog-url "$PACKAGE_CATALOG_URL"
 
       - name: Prepare build plan
         id: plan
