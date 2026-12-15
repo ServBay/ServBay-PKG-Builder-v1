@@ -373,7 +373,7 @@ jobs:
       - name: Resolve existing exact hosts for independent module updates
         id: hosts
         env:
-          PACKAGE_CATALOG_URL: ${{ vars.PACKAGE_CATALOG_URL }}
+          PACKAGE_CATALOG_URL: ${{ vars.PACKAGE_CATALOG_URL || 'https://www.servbay.com/api/v1/package' }}
           SELECTED_CORES: ${{ needs.check.outputs.macos_records }}
           BASE_VERSION_X86_64: ${{ vars.BASE_V2_VERSION_X86_64 }}
           BASE_VERSION_ARM64: ${{ vars.BASE_V2_VERSION_ARM64 }}

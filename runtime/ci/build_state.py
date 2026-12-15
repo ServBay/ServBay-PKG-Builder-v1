@@ -450,6 +450,42 @@ def _persist(operation, read_state, write_state, attempts=6, sleep=time.sleep):
         sleep(min(2 ** attempt, 30))
 
 
+def _gh_api_json(endpoint, timeout=120, attempts=6):
+    """Run `gh api` with exponential backoff + jitter on transient HTTP 403/429/5xx/network errors."""
+    import random
+    transient_tokens = (
+        "HTTP 403", "HTTP 429", "HTTP 5", "Bad Gateway", "Service Unavailable",
+        "unexpected end of JSON", "EOF", "connection reset", "timed out", "rate limit",
+    )
+    last_err = None
+    for attempt in range(attempts):
+        try:
+            result = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            last_err = exc
+            if attempt < attempts - 1:
+                time.sleep(min(2 ** (attempt + 1), 30) + random.uniform(0.0, 2.0))
+                continue
+            raise
+        if result.returncode == 0:
+            try:
+                return json.loads(result.stdout)
+            except json.JSONDecodeError as exc:
+                last_err = exc
+                if attempt < attempts - 1:
+                    time.sleep(min(2 ** (attempt + 1), 30) + random.uniform(0.0, 2.0))
+                    continue
+                raise
+        stderr = result.stderr or ""
+        if "too_large" in stderr:
+            raise subprocess.CalledProcessError(result.returncode, ["gh", "api", endpoint], output=result.stdout, stderr=stderr)
+        if attempt < attempts - 1 and any(tok in stderr for tok in transient_tokens):
+            time.sleep(min(2 ** (attempt + 1), 30) + random.uniform(0.0, 2.5))
+            continue
+        raise subprocess.CalledProcessError(result.returncode, ["gh", "api", endpoint], output=result.stdout, stderr=stderr)
+    raise last_err
+
+
 def github_state_store(repository, path, ref=None):
     """One ledger per ref: runs on a branch reserve against that branch's copy,
     so experimental runs never touch the main ledger and vice versa."""
@@ -457,13 +493,27 @@ def github_state_store(repository, path, ref=None):
     endpoint = f"repos/{repository}/contents/{path}"
 
     def read_state():
-        result = subprocess.run(["gh", "api", endpoint + f"?ref={branch}"], check=True, capture_output=True, text=True)
-        remote = json.loads(result.stdout)
-        encoded = remote.get("content") or ""
+        try:
+            remote = _gh_api_json(endpoint + f"?ref={branch}")
+            sha = remote["sha"]
+            encoded = remote.get("content") or ""
+        except subprocess.CalledProcessError as exc:
+            if "too_large" not in (exc.stderr or ""):
+                raise
+            # >1MB files can return HTTP 403 too_large on the Contents API; resolve via Git Trees + Blobs API.
+            parent = str(Path(path).parent)
+            name = Path(path).name
+            tree_ref = f"{branch}:{parent}" if parent and parent != "." else branch
+            tree = _gh_api_json(f"repos/{repository}/git/trees/{tree_ref}")
+            match = next((row for row in tree.get("tree", []) if row.get("path") == name), None)
+            if not match or not match.get("sha"):
+                raise RuntimeError(f"Could not locate {path} in tree {tree_ref}")
+            sha = match["sha"]
+            encoded = ""
         if not encoded:
-            blob = subprocess.run(["gh", "api", f"repos/{repository}/git/blobs/{remote['sha']}"], check=True, capture_output=True, text=True)
-            encoded = json.loads(blob.stdout)["content"]
-        return remote["sha"], json.loads(base64.b64decode(encoded))
+            blob = _gh_api_json(f"repos/{repository}/git/blobs/{sha}")
+            encoded = blob["content"]
+        return sha, json.loads(base64.b64decode(encoded))
 
     def write_state(sha, state):
         payload = {"message": "chore: record macOS v2 build results", "branch": branch, "sha": sha,
@@ -494,8 +544,7 @@ def github_owner_snapshot(repository, producer, artifact_dir, allow_running=Fals
     root = f"repos/{repository}/actions"
 
     def get(endpoint, timeout=120):
-        result = subprocess.run(["gh", "api", endpoint], check=True, capture_output=True, text=True, timeout=timeout)
-        return json.loads(result.stdout)
+        return _gh_api_json(endpoint, timeout=timeout)
 
     endpoint = f"{root}/runs/{producer['run_id']}/attempts/{producer['run_attempt']}"
     deadline = time.monotonic() + 300 if allow_running else None
