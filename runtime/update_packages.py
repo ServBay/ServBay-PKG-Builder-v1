@@ -1224,13 +1224,14 @@ class PackageUpdater:
             print("✗ Failed")
 
         # ngrok
-        print("  Checking ngrok version...", end=' ')
-        ngrok_version = self.get_ngrok_version() if not self.package or self.package == "ngrok" else None
-        if ngrok_version:
-            latest_versions['ngrok'] = ngrok_version
-            print(f"✓ {ngrok_version}")
-        else:
-            print("✗ Failed")
+        if "ngrok" in self.packages:
+            print("  Checking ngrok version...", end=' ')
+            ngrok_version = self.get_ngrok_version() if not self.package or self.package == "ngrok" else None
+            if ngrok_version:
+                latest_versions['ngrok'] = ngrok_version
+                print(f"✓ {ngrok_version}")
+            else:
+                print("✗ Failed")
 
         # HTTPD
         print("  Checking httpd versions...", end=' ')

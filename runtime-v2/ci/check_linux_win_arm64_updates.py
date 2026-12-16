@@ -27,14 +27,14 @@ EXTENSION_API = os.environ.get("SERVBAY_EXTENSION_API", "https://www.servbay.com
 BUILDER_REPO = os.environ.get("GITHUB_REPOSITORY", "ServBay/ServBay-PKG-Builder-v1")
 UA = {"User-Agent": "ServBay-Updater/2.0"}
 
-# Permanently excluded from Linux/Windows v2 package builds (built into Yes! or blocked upstream)
-EXCLUDED_PACKAGES = {"dnsmasq", "ai-gateway", "disk-cleaner", "mcp", "typesense", "simple-acme"}
+# Permanently excluded from Linux/Windows v2 package builds (built into Yes!, removed from Yes!, or blocked upstream)
+EXCLUDED_PACKAGES = {"dnsmasq", "ai-gateway", "disk-cleaner", "mcp", "typesense", "simple-acme", "ngrok", "pinggy"}
 
 # Linux v2 core packages split by build mode
 LINUX_PREBUILT_PACKAGES = {
     "adminer", "bun", "cloudflared", "composer", "deno", "dotnetsdk", "frp", "go",
     "mailpit", "maven", "meilisearch", "minio", "mongodb", "mongosh", "mongotools",
-    "ngrok", "node", "ollama", "openjdk", "phpmyadmin", "pinggy", "rust",
+    "node", "ollama", "openjdk", "phpmyadmin", "rust",
 }
 LINUX_SOURCE_PACKAGES = {
     "caddy", "nginx", "apache", "redis", "memcached", "git", "python", "ruby",
@@ -47,7 +47,7 @@ WIN_ARM64_NATIVE = {"nginx", "mariadb", "mysql", "postgresql", "cloudflared", "m
 WIN_ARM64_PREBUILT = {
     "apache", "memcached", "openssl", "redis", "node", "go", "bun", "deno", "rust",
     "dotnetsdk", "openjdk", "python", "ruby", "git", "composer", "maven", "adminer",
-    "phpmyadmin", "ollama", "frp", "pinggy", "mailpit",
+    "phpmyadmin", "ollama", "frp", "mailpit",
 }
 
 # Ordinary Windows x64 v2 packages repacked from live Windows v1 x64 via build-windows-v2-incremental.yml
@@ -56,7 +56,7 @@ WIN_X64_INCREMENTAL_SUPPORTED = {
     "go", "ruby", "openjdk", "maven", "mysql", "mariadb", "mongodb",
     "apache", "git", "openssl", "phpmyadmin", "mongosh", "mongotools",
     "adminer", "dotnetsdk", "mailpit", "ollama", "minio", "meilisearch",
-    "memcached", "rust", "deno", "bun", "cloudflared", "frp", "ngrok", "pinggy",
+    "memcached", "rust", "deno", "bun", "cloudflared", "frp",
 }
 
 # Active multi-version series tracked for Linux & Windows ARM64
@@ -412,8 +412,6 @@ def resolve_win_arm64_prebuilt_url(pkg: str, ver: str) -> str | None:
         return first_valid_url([f"https://github.com/fatedier/frp/releases/download/v{ver}/frp_{ver}_windows_arm64.zip"])
     if pkg == "mailpit":
         return first_valid_url([f"https://github.com/axllent/mailpit/releases/download/v{ver}/mailpit-windows-arm64.zip"])
-    if pkg == "pinggy":
-        return first_valid_url([f"https://github.com/Pinggy-io/cli-js/releases/download/v{ver}/pinggy-win-x64.exe"])
     if pkg == "redis":
         return gh_release_asset_url("redis-windows/redis-windows", ver, r"Redis-.*-Windows-x64-msys2\.zip$")
     if pkg == "apache":

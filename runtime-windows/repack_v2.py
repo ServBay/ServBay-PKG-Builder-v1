@@ -33,7 +33,7 @@ SUPPORTED = {
     "apache", "git", "openssl", "phpmyadmin", "mongosh", "mongotools",
     "ai-gateway", "disk-cleaner", "adminer", "dotnetsdk",
     "mailpit", "ollama", "minio", "meilisearch", "memcached", "rust",
-    "deno", "bun", "caddy", "cloudflared", "frp", "ngrok", "pinggy",
+    "deno", "bun", "caddy", "cloudflared", "frp",
 }
 TREE_PRESERVING = {
     "go", "ruby", "openjdk", "maven", "mysql", "mariadb", "mongodb",
@@ -42,7 +42,7 @@ TREE_PRESERVING = {
 }
 ROOT_BINARY = {
     "mailpit", "ollama", "minio", "meilisearch",
-    "deno", "bun", "caddy", "cloudflared", "frp", "ngrok", "pinggy",
+    "deno", "bun", "caddy", "cloudflared", "frp",
 }
 
 

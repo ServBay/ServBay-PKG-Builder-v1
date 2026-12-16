@@ -60,8 +60,8 @@ All recipes below were verified end-to-end on native Windows 11 ARM64 (`10.0.263
 
 ## 10. Verified Prism x64 Fallback Packages
 - `redis` (`redis-windows` MSYS2 x64): live-verified on Win11 ARM64 including `BGSAVE` (`fork()` RDB persistence). Run PE checker with `--allow-prism-x64`.
-- `pinggy`: upstream `pinggy-win-x64.exe` CLI.
 
 ## 11. Explicitly Excluded on `windows/arm64`
 - `mongodb`, `mongosh`, `mongotools` (not supported on Windows ARM64 per product scope).
 - `ai-gateway`, `disk-cleaner`, `mcp`, local DNS (`dnsmasq`/`unbound`) — built directly into ServBay Yes! (DNS via Rust `hickory-dns`).
+- `ngrok`, `pinggy` — dropped from ServBay Yes! (v2) product scope.

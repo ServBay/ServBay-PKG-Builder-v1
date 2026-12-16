@@ -8,7 +8,7 @@ import requests
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
-EXCLUDED = {"php", "postgresql", "simple-acme"}
+EXCLUDED = {"php", "postgresql", "simple-acme", "ngrok", "pinggy"}
 API = "https://www.servbay.com/api/v1/package"
 PARAMS = {
     "uid": "11111111-1111-1111-1111-111111111111",

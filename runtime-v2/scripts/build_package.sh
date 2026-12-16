@@ -209,11 +209,6 @@ usage() {
 get_extension() {
     local filename="$1"
     local packageName="$2"
-    # 优先按包名判断（用于文件名不含扩展名的特殊包）
-    case "$packageName" in
-        ngrok)  echo "zip"; return 0 ;;     # ngrok 文件名是下载 token，实际为 zip
-        pinggy) echo "bin"; return 0 ;;     # pinggy 文件名是版本号，实际为原始二进制
-    esac
     case "$filename" in
         *.tar.gz|*.tgz) echo "tar.gz" ;;
         *.tar.bz2) echo "tar.bz2" ;;
@@ -271,14 +266,6 @@ get_download_url() {
         "frp")
             # The filename from packages.conf already contains arch info
             echo "https://github.com/fatedier/frp/releases/download/v${version}/${sourceFilename}" ;;
-        "ngrok")
-            local arch="arm64"
-            if [[ "$architecture" == "x86_64" ]]; then
-                arch="amd64"
-            fi
-            echo "https://bin.ngrok.com/a/${sourceFilename}/ngrok-v3-${version}-darwin-${arch}.zip" ;;
-        "pinggy")
-            echo "https://github.com/Pinggy-io/cli-js/releases/download/v${version}/${sourceFilename}" ;;
         "mailpit")
             echo "https://github.com/axllent/mailpit/releases/download/v${version}/${sourceFilename}" ;;
         "ai-gateway")
@@ -731,7 +718,7 @@ check_package_homebrew_deps() {
         httpd)
             check_path="${SERVBAY_PACKAGE_FULL_PATH}/apache"
             ;;
-        dnsmasq|nginx|caddy|memcached|git|mailpit|mongosh|subversion|maven|rust|deno|bun|cloudflared|ollama|meilisearch|minio|typesense|frp|ngrok|pinggy|mongotools)
+        dnsmasq|nginx|caddy|memcached|git|mailpit|mongosh|subversion|maven|rust|deno|bun|cloudflared|ollama|meilisearch|minio|typesense|frp|mongotools)
             check_path="${SERVBAY_PACKAGE_FULL_PATH}/${packageName}"
             ;;
         *)
@@ -833,13 +820,6 @@ get_package_verification_info() {
             ;;
         "frp")
             verify_command="${SERVBAY_PACKAGE_FULL_PATH}/frp/bin/frpc -v"
-            ;;
-        "ngrok")
-            # ngrok version output is like "ngrok version 3.x.x"
-            verify_command="${SERVBAY_PACKAGE_FULL_PATH}/ngrok/bin/ngrok -v"
-            ;;
-        "pinggy")
-            verify_command="${SERVBAY_PACKAGE_FULL_PATH}/pinggy/bin/pinggy --version"
             ;;
         "mailpit")
             verify_command="${SERVBAY_PACKAGE_FULL_PATH}/mailpit/bin/mailpit version | grep -i 'compiled with'"
@@ -1065,14 +1045,6 @@ get_package_packing_info() {
         "frp")
             PACK_INFO[source_dir]="${SERVBAY_PACKAGE_FULL_PATH}"
             PACK_FILES=( "frp" )
-            ;;
-        "ngrok")
-            PACK_INFO[source_dir]="${SERVBAY_PACKAGE_FULL_PATH}"
-            PACK_FILES=( "ngrok" )
-            ;;
-        "pinggy")
-            PACK_INFO[source_dir]="${SERVBAY_PACKAGE_FULL_PATH}"
-            PACK_FILES=( "pinggy" )
             ;;
         "mailpit")
             PACK_INFO[source_dir]="${SERVBAY_PACKAGE_FULL_PATH}"
@@ -3140,68 +3112,6 @@ build_frp() {
     # Return to the original build directory
     cd "$SERVBAY_BUILD_DIR"
     log_message "INFO" "frp binary setup complete."
-}
-
-###
-# @description "Build" logic for the ngrok binary.
-# @param $1 string Package version.
-# @param $2 string Standardized source filename.
-# @param $3 string Temporary installation directory (optional).
-###
-build_ngrok() {
-    local version=$1
-    local sourceFilename=$2
-    local installDir=$3
-    local packageFullName="ngrok-${version}"
-    local prefix=${installDir:-$SERVBAY_PACKAGE_FULL_PATH}
-
-    # Unpack to a temporary directory first
-    unpack_package "$packageFullName" "$sourceFilename" "" "false"
-    if [[ $? -ne 0 ]]; then return 1; fi
-
-    local bin_dir="${prefix}/ngrok/bin"
-    mkdir -p "$bin_dir"
-
-    log_message "INFO" "Copying ngrok binary..."
-    # We are currently inside the unpacked directory
-    chmod +x ngrok
-    cp ngrok "$bin_dir/"
-    
-    # Return to the original build directory
-    cd "$SERVBAY_BUILD_DIR"
-    log_message "INFO" "ngrok binary setup complete."
-}
-
-###
-# @description "Build" logic for the pinggy binary.
-# Note: Pinggy is downloaded as a raw binary, not an archive.
-# @param $1 string Package version.
-# @param $2 string Standardized source filename.
-# @param $3 string Temporary installation directory (optional).
-###
-build_pinggy() {
-    local version=$1
-    local sourceFilename=$2
-    local installDir=$3
-    local prefix=${installDir:-$SERVBAY_PACKAGE_FULL_PATH}
-    
-    local bin_dir="${prefix}/pinggy/bin"
-    mkdir -p "$bin_dir"
-
-    log_message "INFO" "Copying pinggy binary..."
-    local source_binary_path="${SERVBAY_BUILD_SRC_DIR}/${sourceFilename}"
-    
-    # Optional: If you need to strip architectures with lipo
-    # log_message "INFO" "Stripping unused architectures from pinggy binary..."
-    # lipo -remove x86_64 "$source_binary_path" -output "${source_binary_path}_arm64"
-    # chmod +x "${source_binary_path}_arm64"
-    # cp "${source_binary_path}_arm64" "${bin_dir}/pinggy"
-
-    # Simple copy as per the original script
-    chmod +x "$source_binary_path"
-    cp "$source_binary_path" "${bin_dir}/pinggy"
-
-    log_message "INFO" "pinggy binary setup complete."
 }
 
 ###

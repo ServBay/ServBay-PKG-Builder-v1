@@ -83,7 +83,7 @@ jobs:
               7z x -y -overify-extract "input/${source_filename}" >/dev/null ;;
           esac
           extra_args=()
-          if [[ "${PKG}" == "redis" || "${PKG}" == "pinggy" ]]; then
+          if [[ "${PKG}" == "redis" ]]; then
             extra_args+=(--allow-prism-x64)
           fi
           if [[ "${PKG}" == "dotnetsdk" || "${PKG}" == "maven" || "${PKG}" == "git" || "${PKG}" == "python" ]]; then

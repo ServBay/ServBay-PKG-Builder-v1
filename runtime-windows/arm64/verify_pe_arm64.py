@@ -134,7 +134,7 @@ def main():
     parser.add_argument("--root", required=True)
     parser.add_argument("--arch", choices=("arm64", "x86_64"), default="arm64")
     parser.add_argument("--allow-prism-x64", action="store_true",
-                        help="Explicitly allow x86_64 PE binaries for verified Prism-compat packages (redis, pinggy)")
+                        help="Explicitly allow x86_64 PE binaries for verified Prism-compat packages (redis)")
     parser.add_argument("--allow-cross-shims", action="store_true",
                         help="Allow official upstream cross-target SDK shims (e.g. .NET SDK TestHostNetFramework/DotnetTools)")
     parser.add_argument("--allow-no-pe", action="store_true",

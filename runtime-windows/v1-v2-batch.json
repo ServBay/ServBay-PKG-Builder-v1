@@ -588,13 +588,6 @@
     "minimum_os": "10.0"
   },
   {
-    "pkg": "ngrok",
-    "version": "3.39.13",
-    "source_url": "https://dl.servbay.com/windows-packages/x64/ngrok/ngrok-3.39.13-windows-x64.7z",
-    "source_sha256": "29ba70060572eaec576949cbf1e59f2e91479a0bdb4a458a144714ba7cf96a5b",
-    "minimum_os": "10.0"
-  },
-  {
     "pkg": "node",
     "version": "12.22.12",
     "source_url": "https://dl.servbay.com/windows-packages/x64/node/node-12.22.12-windows-x64.7z",
@@ -865,13 +858,6 @@
     "version": "5.2.3",
     "source_url": "https://dl.servbay.com/windows-packages/x64/phpmyadmin/phpmyadmin-5.2.3-windows-x64.7z",
     "source_sha256": "45f53a0ddea870b9d41675686a37907575866120e346afa09ece539518278928",
-    "minimum_os": "10.0"
-  },
-  {
-    "pkg": "pinggy",
-    "version": "0.6.1",
-    "source_url": "https://dl.servbay.com/windows-packages/x64/pinggy/pinggy-0.6.1-windows-x64.7z",
-    "source_sha256": "e0da063a3e601b394218d935397b2b1c35226d1dbbfdff1393038d663f5d747c",
     "minimum_os": "10.0"
   },
   {

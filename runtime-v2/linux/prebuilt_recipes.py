@@ -185,17 +185,6 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
         binary_relpath="bin/frpc",
         source_member="frpc",
     ),
-    "ngrok": PrebuiltSpec(
-        name="ngrok",
-        url_templates=_arch_map(
-            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz",
-            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-arm64.tgz",
-        ),
-        archive_kind="tar",
-        stage_mode="single_bin",
-        binary_relpath="bin/ngrok",
-        source_member="ngrok",
-    ),
     "cloudflared": PrebuiltSpec(
         name="cloudflared",
         url_templates=_arch_map(
@@ -205,16 +194,6 @@ PREBUILT_SPECS: Dict[str, PrebuiltSpec] = {
         archive_kind="raw_bin",
         stage_mode="single_bin",
         binary_relpath="bin/cloudflared",
-    ),
-    "pinggy": PrebuiltSpec(
-        name="pinggy",
-        url_templates=_arch_map(
-            "https://github.com/Pinggy-io/cli-js/releases/download/v{version}/pinggy-linux-x64",
-            "https://github.com/Pinggy-io/cli-js/releases/download/v{version}/pinggy-linux-arm64",
-        ),
-        archive_kind="raw_bin",
-        stage_mode="single_bin",
-        binary_relpath="bin/pinggy",
     ),
     "mongodb": PrebuiltSpec(
         name="mongodb",
