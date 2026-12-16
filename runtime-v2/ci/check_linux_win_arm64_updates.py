@@ -625,7 +625,7 @@ def main() -> int:
         win_v2_x64_raw = fetch_package_catalog("windows", "x86_64", "v2", raw_major=True)
         # Align major mapping with runtime-windows/ci/select_v2_update.py (e.g. cloudflared -> "0")
         import importlib.util as _ilu
-        _pm_spec = _ilu.spec_from_file_location("servbay_package_meta", REPO_ROOT / "runtime/ci/package_meta.py")
+        _pm_spec = _ilu.spec_from_file_location("servbay_package_meta", Path(__file__).resolve().parents[2] / "runtime/ci/package_meta.py")
         _pm_mod = _ilu.module_from_spec(_pm_spec)
         _pm_spec.loader.exec_module(_pm_mod)
         for (pkg, raw_ser), row1 in sorted(win_v1_x64.items()):

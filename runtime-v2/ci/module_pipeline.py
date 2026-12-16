@@ -41,7 +41,7 @@ def read_catalog(url, arch, packages=False):
     last_error = None
     for attempt in range(5):
         try:
-            with urllib.request.urlopen(urllib.request.Request(target, headers={'Accept': 'application/json'}), timeout=60) as response:
+            with urllib.request.urlopen(urllib.request.Request(target, headers={'Accept': 'application/json', 'User-Agent': 'ServBay-Builder/2.0'}), timeout=60) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             last_error = error
