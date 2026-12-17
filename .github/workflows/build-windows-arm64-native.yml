@@ -137,11 +137,19 @@ jobs:
           $inst = Join-Path $PWD "work\install"
 
           if ($env:PKG_NAME -eq "mariadb") {
-            # MariaDB 11.8 LTS native MSVC ARM64 with unified OpenSSL 3.5.0 ARM64
+            # MariaDB 10.10..13.1 native MSVC ARM64 with unified OpenSSL 3.5.0 ARM64
+            # Ensure any create_def_file / dumpsymbols helper targets ARM64 instead of x64
+            Get-ChildItem "$src" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".js",".cmake",".pl",".py" } | ForEach-Object {
+              $c = [System.IO.File]::ReadAllText($_.FullName)
+              if ($c.Contains("dumpsymbols.rsp") -and ($c -match '(?i)machine:(x64|amd64)')) {
+                $c = $c -replace '(?i)/machine:(x64|amd64)', '/MACHINE:ARM64' -replace '(?i)machine:(x64|amd64)', 'MACHINE:ARM64'
+                [System.IO.File]::WriteAllText($_.FullName, $c, (New-Object System.Text.UTF8Encoding $false))
+              }
+            }
             $sslArgs = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$env:OPENSSL_ARM64_ROOT`"" } else { "-DWITH_SSL=bundled" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DPLUGIN_TOKUDB=NO -DPLUGIN_ROCKSDB=NO -DPLUGIN_DUCKDB=NO -DCONNECT_WITH_ODBC=OFF -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
             python -c "import pathlib, re; [p.write_text(re.sub(r'(file\(INSTALL\b[^)]*\.pdb\"[^)]*)(\)\s*)', lambda m: m.group(1) + (' OPTIONAL' if 'OPTIONAL' not in m.group(1) else '') + m.group(2), p.read_text(encoding='utf-8')), encoding='utf-8') for p in pathlib.Path(r'$bld').rglob('cmake_install.cmake')]" || exit /b 1
             cmake --install "$bld" || exit /b 1
@@ -151,6 +159,14 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
               Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
             }
+            if (-not (Test-Path "$inst\bin\mysqld.exe") -and (Test-Path "$inst\bin\mariadbd.exe")) {
+              Copy-Item "$inst\bin\mariadbd.exe" "$inst\bin\mysqld.exe" -Force
+            }
+            if (-not (Test-Path "$inst\bin\mariadbd.exe") -and (Test-Path "$inst\bin\mysqld.exe")) {
+              Copy-Item "$inst\bin\mysqld.exe" "$inst\bin\mariadbd.exe" -Force
+            }
+            & "$inst\bin\mysqld.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 mysqld.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "mysql") {
             # Verified core MySQL ARM64 patches (OpenSSL 3.5 LTS static across 8.4/9.x)
@@ -199,9 +215,10 @@ jobs:
             python -c $mysqlPatch "$src"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 patch failed" }
             $sslArg = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=""$env:OPENSSL_ARM64_ROOT""" } else { "-DWITH_SSL=system" }
+            $extraMysqlArgs = if ($env:PKG_VERSION -like "9.*") { "-DWITH_AUTHENTICATION_WEBAUTHN=OFF" } else { "" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArg -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= || exit /b 1
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArg $extraMysqlArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
             python -c "import pathlib, re; [p.write_text(re.sub(r'file\(INSTALL\b[^)]*\.pdb[^)]*\)', '# skipped optional pdb install', p.read_text(encoding='utf-8'), flags=re.S), encoding='utf-8') for p in pathlib.Path(r'$bld').rglob('cmake_install.cmake')]" || exit /b 1
             cmake --install "$bld" || exit /b 1

@@ -729,6 +729,7 @@ build_mariadb() {
       -DENABLED_LOCAL_INFILE=1 \
       -DPLUGIN_TOKUDB=NO \
       -DPLUGIN_ROCKSDB=NO \
+      -DPLUGIN_DUCKDB=NO \
       -DWITH_READLINE=ON \
       -DWITH_SSL=system \
       -DOPENSSL_ROOT_DIR="${ssl_root}" \
