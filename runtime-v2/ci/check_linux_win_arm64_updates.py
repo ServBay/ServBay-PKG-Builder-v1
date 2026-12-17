@@ -386,6 +386,8 @@ def resolve_win_arm64_prebuilt_url(pkg: str, ver: str) -> str | None:
         )
     if pkg == "ruby":
         return first_valid_url([
+            f"https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-{ver}-1/rubyinstaller-{ver}-1-arm.7z",
+            f"https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-{ver}-2/rubyinstaller-{ver}-2-arm.7z",
             f"https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-{ver}-1/rubyinstaller-{ver}-1-arm64.7z",
             f"https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-{ver}-2/rubyinstaller-{ver}-2-arm64.7z",
         ])
