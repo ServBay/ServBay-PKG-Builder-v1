@@ -391,6 +391,7 @@ build_postgresql() {
   cd "${SRC_DIR}"
   local major="${VERSION%%.*}"
   major="${major%%rc*}"
+  major="${major%%beta*}"
   if (( major <= 10 )); then
     if ! grep -q '#undef bool' src/include/utils/pg_locale.h 2>/dev/null; then
       patch --batch --forward -p0 -i "${REPO_ROOT}/runtime-v2/patch/pgsql/icu-pg10.patch" || true
@@ -696,43 +697,76 @@ PHP5_MK
 }
 
 build_mariadb() {
+  local series
+  series="$(echo "${VERSION}" | awk -F. '{print $1"."$2}')"
   # Fix libxml2 2.13+ const compatibility in CONNECT engine (MariaDB 10.x)
   if [[ -f "${SRC_DIR}/storage/connect/libdoc.cpp" ]] && grep -q 'xmlErrorPtr' "${SRC_DIR}/storage/connect/libdoc.cpp"; then
     sed -i -e 's/xmlErrorPtr/const xmlError */g' -e 's/xmlResetError([^)]*)/xmlResetLastError()/g' "${SRC_DIR}/storage/connect/libdoc.cpp"
   fi
-  # Match mature macOS build_mariadb() flags:
-  # -DWITH_READLINE=NO compiles MariaDB's bundled editline statically into bin/mariadb
-  # so the client binary never depends on external libedit.so.0 at runtime.
-  cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="${DEST}" \
-    -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX};${COMMON}" \
-    -DEXTRA_CHARSETS=all \
-    -DDEFAULT_CHARSET=utf8mb4 \
-    -DDEFAULT_COLLATION=utf8mb4_general_ci \
-    -DENABLED_LOCAL_INFILE=1 \
-    -DPLUGIN_TOKUDB=NO \
-    -DPLUGIN_ROCKSDB=NO \
-    -DWITH_READLINE=ON \
-    -DWITH_SSL=system \
-    -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
-    -DWITH_ZSTD=bundled \
-    -DWITH_ZLIB=system \
-    -DWITH_PCRE=bundled \
-    -DWITH_EMBEDDED_SERVER=1 \
-    -DWITH_DEBUG=0 \
-    -DWITH_BIG_TABLES=1 \
-    -DCONNECT_WITH_ODBC=OFF \
-    -DCOMPILATION_COMMENT="ServBay.dev" \
-    -DWITH_UNIT_TESTS=OFF \
-    -DINSTALL_MYSQLTESTDIR="" \
-    -DINSTALL_SQLBENCHDIR=""
-  cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
-  cmake --install "${SRC_DIR}/_build"
+  (
+    local ssl_root="${OPENSSL_PREFIX}"
+    local bundle_ssl11=0
+    if [[ "${series}" == "10.4" ]]; then
+      # UTM Rocky 8 verified: MariaDB 10.4 requires OpenSSL 1.1.x + Rocky 8 GCC 8.5
+      export CC=/usr/bin/gcc CXX=/usr/bin/g++
+      ssl_root="$(prepare_ssl11_prefix)"
+      bundle_ssl11=1
+      export CPPFLAGS="-I${ssl_root}/include -I${COMMON}/include"
+      export CFLAGS="-O2 -fPIC ${CPPFLAGS}"
+      export CXXFLAGS="-O2 -fPIC ${CPPFLAGS}"
+      export LDFLAGS="-L${ssl_root}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl_root}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
+      export LD_LIBRARY_PATH="${ssl_root}/lib:${COMMON}/lib"
+    fi
+    # Match mature macOS build_mariadb() flags:
+    # -DWITH_READLINE=ON links Devlib readline without external libedit.so.0.
+    cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="${DEST}" \
+      -DCMAKE_PREFIX_PATH="${ssl_root};${COMMON}" \
+      -DEXTRA_CHARSETS=all \
+      -DDEFAULT_CHARSET=utf8mb4 \
+      -DDEFAULT_COLLATION=utf8mb4_general_ci \
+      -DENABLED_LOCAL_INFILE=1 \
+      -DPLUGIN_TOKUDB=NO \
+      -DPLUGIN_ROCKSDB=NO \
+      -DWITH_READLINE=ON \
+      -DWITH_SSL=system \
+      -DOPENSSL_ROOT_DIR="${ssl_root}" \
+      -DWITH_ZSTD=bundled \
+      -DWITH_ZLIB=system \
+      -DWITH_PCRE=bundled \
+      -DWITH_EMBEDDED_SERVER=1 \
+      -DWITH_DEBUG=0 \
+      -DWITH_BIG_TABLES=1 \
+      -DCONNECT_WITH_ODBC=OFF \
+      -DCOMPILATION_COMMENT="ServBay.dev" \
+      -DWITH_UNIT_TESTS=OFF \
+      -DINSTALL_MYSQLTESTDIR="" \
+      -DINSTALL_SQLBENCHDIR=""
+    cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
+    cmake --install "${SRC_DIR}/_build"
+    if [[ "${bundle_ssl11}" == "1" ]]; then
+      mkdir -p "${DEST}/lib"
+      cp -L "${ssl_root}/lib/libssl.so.1.1" "${ssl_root}/lib/libcrypto.so.1.1" "${DEST}/lib/"
+      chmod 0755 "${DEST}/lib/libssl.so.1.1" "${DEST}/lib/libcrypto.so.1.1"
+    fi
+  )
+  # Ensure both mysqld/mariadbd and mysql/mariadb entrypoints exist across 10.4..13.1
+  if [[ ! -e "${DEST}/bin/mysqld" && -e "${DEST}/bin/mariadbd" ]]; then
+    ln -sf mariadbd "${DEST}/bin/mysqld"
+  fi
+  if [[ ! -e "${DEST}/bin/mariadbd" && -e "${DEST}/bin/mysqld" ]]; then
+    ln -sf mysqld "${DEST}/bin/mariadbd"
+  fi
+  if [[ ! -e "${DEST}/bin/mariadb" && -e "${DEST}/bin/mysql" ]]; then
+    ln -sf mysql "${DEST}/bin/mariadb"
+  fi
   # Verify bin/mariadb does NOT dynamically depend on libedit.so.0
-  if readelf -d "${DEST}/bin/mariadb" | grep -q 'libedit\.so'; then
-    echo "ERROR: ${DEST}/bin/mariadb unexpectedly links libedit dynamically!" >&2
-    readelf -d "${DEST}/bin/mariadb" | grep NEEDED >&2
+  local cli_bin="${DEST}/bin/mariadb"
+  [[ -e "${cli_bin}" ]] || cli_bin="${DEST}/bin/mysql"
+  if [[ -e "${cli_bin}" ]] && readelf -d "${cli_bin}" | grep -q 'libedit\.so'; then
+    echo "ERROR: ${cli_bin} unexpectedly links libedit dynamically!" >&2
+    readelf -d "${cli_bin}" | grep NEEDED >&2
     exit 1
   fi
 }
