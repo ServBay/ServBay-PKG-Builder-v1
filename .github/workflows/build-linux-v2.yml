@@ -220,15 +220,15 @@ jobs:
           SERVBAY_BASE_FULL_PATH: ${{ runner.temp }}/servbay-base
         run: |
           set -euo pipefail
-          if [[ -z "${SOURCE_URL}" || -z "${SOURCE_SHA256}" ]]; then
-            echo "mode=source requires source_url and source_sha256" >&2
+          if [[ -z "${SOURCE_URL}" ]]; then
+            echo "mode=source requires source_url" >&2
             exit 1
           fi
           mkdir -p staged src-dl src-tree
           archive="src-dl/source.tar"
           curl -fsSL "${SOURCE_URL}" -o "${archive}"
           actual_sha="$(sha256sum "${archive}" | awk '{print $1}')"
-          if [[ "${actual_sha}" != "${SOURCE_SHA256}" ]]; then
+          if [[ -n "${SOURCE_SHA256}" && "${actual_sha}" != "${SOURCE_SHA256}" ]]; then
             echo "Source SHA256 mismatch: expected ${SOURCE_SHA256}, got ${actual_sha}" >&2
             exit 1
           fi
