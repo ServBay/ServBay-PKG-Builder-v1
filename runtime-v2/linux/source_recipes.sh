@@ -488,7 +488,7 @@ FT_SHIM
         export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
         export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include"
         export CFLAGS="-O2 -fPIC -fgnu89-inline -DTRUE=1 -DFALSE=0 -include stdbool.h ${CPPFLAGS}"
-        export CXXFLAGS="-O2 -fPIC -std=c++17 -DU_USING_ICU_NAMESPACE=1 -DTRUE=1 -DFALSE=0 ${CPPFLAGS}"
+        export CXXFLAGS="-O2 -fPIC -std=c++17 -DU_USING_ICU_NAMESPACE=1 -DTRUE=1 -DFALSE=0 -include unistd.h ${CPPFLAGS}"
         export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
         export LIBS="-ltinfow -lm -lpthread"
         export LD_LIBRARY_PATH="${ssl11}/lib:${COMMON}/lib"
@@ -876,6 +876,7 @@ MY55_VA
         extra_cmake+=(
           "-DCMAKE_C_COMPILER=/opt/rh/gcc-toolset-12/root/usr/bin/gcc"
           "-DCMAKE_CXX_COMPILER=/opt/rh/gcc-toolset-12/root/usr/bin/g++"
+          "-DWITH_AUTHENTICATION_WEBAUTHN=OFF"
           "-DWITH_ZLIB=bundled"
           "-DWITH_ZSTD=bundled"
           "-DWITH_LZ4=bundled"
