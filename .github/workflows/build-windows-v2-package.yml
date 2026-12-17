@@ -127,6 +127,20 @@ jobs:
               *)
                 7z x -y -ozip-stage "${source_path}" >/dev/null ;;
             esac
+            python3 - <<'PY_NORM'
+            import os
+            from pathlib import Path
+            stage = Path("zip-stage")
+            for p in list(stage.rglob("*")):
+                if p.is_file() and "\\" in p.name:
+                    rel = p.relative_to(stage)
+                    parts = []
+                    for part in rel.parts:
+                        parts.extend(x for x in part.split("\\") if x)
+                    dst = stage.joinpath(*parts)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(p, dst)
+            PY_NORM
             pack_dir="zip-stage"
             entries=("${pack_dir}"/*)
             if [[ ${#entries[@]} -eq 1 && -d "${entries[0]}" ]]; then

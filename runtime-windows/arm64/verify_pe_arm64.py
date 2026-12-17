@@ -78,6 +78,12 @@ def pe_machine(path: Path):
 
 CROSS_TARGET_SHIM_PARTS = (
     "/TestHostNetFramework/",
+    "/TestHost/",
+    "/packs/Microsoft.NETCore.App.Host.win-arm/",
+    "/Microsoft.DiaSymReader.Native.",
+    "/Microsoft.VisualStudio.TestTools.CppUnitTestFramework",
+    "/containerize.exe",
+    "/dbghelp.dll",
     "/shims/",
     "/DotnetTools/",
     "/Extensions/dump/DumpMinitool.x86.exe",
