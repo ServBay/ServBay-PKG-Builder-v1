@@ -334,6 +334,59 @@ build_ruby() {
       ;;
   esac
   rm -rf "${yaml_tmp}"
+
+  # Configure RubyGems to default to user's $HOME so global gems survive Ruby upgrades
+  # while keeping bundled default gems searchable and honoring explicit GEM_HOME overrides.
+  for rubygems_dir in "${DEST}"/lib/ruby/*/rubygems; do
+    if [ -d "${rubygems_dir}" ]; then
+      mkdir -p "${rubygems_dir}/defaults"
+      cat <<'RUBY_OS_EOF' > "${rubygems_dir}/defaults/operating_system.rb"
+# ServBay default: install gems into user $HOME so Ruby package upgrades never wipe user gems.
+module Gem
+  class << self
+    alias_method :servbay_orig_default_dir, :default_dir unless method_defined?(:servbay_orig_default_dir)
+    alias_method :servbay_orig_default_path, :default_path unless method_defined?(:servbay_orig_default_path)
+    alias_method :servbay_orig_default_bindir, :default_bindir unless method_defined?(:servbay_orig_default_bindir)
+    if method_defined?(:default_specifications_dir) && !method_defined?(:servbay_orig_default_specifications_dir)
+      alias_method :servbay_orig_default_specifications_dir, :default_specifications_dir
+    end
+
+    def default_dir
+      u = user_dir
+      (u && !u.empty?) ? u : servbay_orig_default_dir
+    rescue StandardError
+      servbay_orig_default_dir
+    end
+
+    def default_bindir
+      u = user_dir
+      (u && !u.empty?) ? File.join(u, "bin") : servbay_orig_default_bindir
+    rescue StandardError
+      servbay_orig_default_bindir
+    end
+
+    def default_specifications_dir
+      File.join(servbay_orig_default_dir, "specifications", "default")
+    end
+
+    def default_path
+      paths = []
+      u = begin
+        user_dir
+      rescue StandardError
+        nil
+      end
+      paths << u if u && !u.empty?
+      paths << servbay_orig_default_dir
+      servbay_orig_default_path.each { |p| paths << p if p && !p.empty? }
+      paths.uniq
+    end
+  end
+end
+RUBY_OS_EOF
+    fi
+  done
+
   LD_LIBRARY_PATH="${DEST}/lib:${COMMON}/lib:${OPENSSL_PREFIX}/lib" \
     "${DEST}/bin/ruby" -rrbconfig -rrubygems -ropenssl -rpsych -rsocket \
     -e 'puts "LINUX_RUBY_VERIFY_OK #{RUBY_VERSION} openssl=#{OpenSSL::OPENSSL_VERSION} psych=#{Psych::VERSION}"'

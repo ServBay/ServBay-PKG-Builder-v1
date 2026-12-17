@@ -4451,6 +4451,58 @@ build_ruby() {
         return 1
     fi
 
+    # Configure RubyGems to default to user's $HOME so global gems survive Ruby upgrades
+    # while keeping bundled default gems searchable and honoring explicit GEM_HOME overrides.
+    log_message "INFO" "Installing ServBay RubyGems user-home defaults hook..."
+    local rubygems_dir
+    for rubygems_dir in "${prefix}"/lib/ruby/*/rubygems(N/); do
+        mkdir -p "${rubygems_dir}/defaults"
+        cat <<'RUBY_OS_EOF' > "${rubygems_dir}/defaults/operating_system.rb"
+# ServBay default: install gems into user $HOME so Ruby package upgrades never wipe user gems.
+module Gem
+  class << self
+    alias_method :servbay_orig_default_dir, :default_dir unless method_defined?(:servbay_orig_default_dir)
+    alias_method :servbay_orig_default_path, :default_path unless method_defined?(:servbay_orig_default_path)
+    alias_method :servbay_orig_default_bindir, :default_bindir unless method_defined?(:servbay_orig_default_bindir)
+    if method_defined?(:default_specifications_dir) && !method_defined?(:servbay_orig_default_specifications_dir)
+      alias_method :servbay_orig_default_specifications_dir, :default_specifications_dir
+    end
+
+    def default_dir
+      u = user_dir
+      (u && !u.empty?) ? u : servbay_orig_default_dir
+    rescue StandardError
+      servbay_orig_default_dir
+    end
+
+    def default_bindir
+      u = user_dir
+      (u && !u.empty?) ? File.join(u, "bin") : servbay_orig_default_bindir
+    rescue StandardError
+      servbay_orig_default_bindir
+    end
+
+    def default_specifications_dir
+      File.join(servbay_orig_default_dir, "specifications", "default")
+    end
+
+    def default_path
+      paths = []
+      u = begin
+        user_dir
+      rescue StandardError
+        nil
+      end
+      paths << u if u && !u.empty?
+      paths << servbay_orig_default_dir
+      servbay_orig_default_path.each { |p| paths << p if p && !p.empty? }
+      paths.uniq
+    end
+  end
+end
+RUBY_OS_EOF
+    done
+
     # Return to the original build directory
     cd "$SERVBAY_BUILD_DIR"
     log_message "INFO" "Ruby build process completed successfully."
@@ -4618,6 +4670,11 @@ build_node() {
     rm -f "${final_install_path}/CHANGELOG.md"
     rm -f "${final_install_path}/README.md"
     trash_path "${final_install_path}/man"
+
+    # Default npm global prefix to user $HOME (~/.npm-global) via package globalconfig.
+    # User ~/.npmrc and NPM_CONFIG_PREFIX naturally take higher precedence.
+    mkdir -p "${final_install_path}/etc"
+    printf 'prefix=${HOME}/.npm-global\n' > "${final_install_path}/etc/npmrc"
 
     log_message "INFO" "Node.js setup complete."
 }

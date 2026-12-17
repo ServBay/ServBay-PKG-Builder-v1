@@ -105,6 +105,140 @@ def _mapping(files, layout, version):
     return mapping, defaults
 
 
+SERVBAY_WINDOWS_NPMRC = "prefix=${APPDATA}\\npm\n"
+SERVBAY_RUBYGEMS_OS_HOOK_MARKER = "# ServBay default: install gems into user $HOME"
+SERVBAY_RUBYGEMS_OS_HOOK = """
+# ServBay default: install gems into user $HOME so Ruby package upgrades never wipe user gems.
+module Gem
+  class << self
+    alias_method :servbay_orig_default_dir, :default_dir unless method_defined?(:servbay_orig_default_dir)
+    alias_method :servbay_orig_default_path, :default_path unless method_defined?(:servbay_orig_default_path)
+    alias_method :servbay_orig_default_bindir, :default_bindir unless method_defined?(:servbay_orig_default_bindir)
+    if method_defined?(:default_specifications_dir) && !method_defined?(:servbay_orig_default_specifications_dir)
+      alias_method :servbay_orig_default_specifications_dir, :default_specifications_dir
+    end
+
+    def default_dir
+      u = user_dir
+      (u && !u.empty?) ? u : servbay_orig_default_dir
+    rescue StandardError
+      servbay_orig_default_dir
+    end
+
+    def default_bindir
+      u = user_dir
+      (u && !u.empty?) ? File.join(u, "bin") : servbay_orig_default_bindir
+    rescue StandardError
+      servbay_orig_default_bindir
+    end
+
+    def default_specifications_dir
+      File.join(servbay_orig_default_dir, "specifications", "default")
+    end
+
+    def default_path
+      paths = []
+      u = begin
+        user_dir
+      rescue StandardError
+        nil
+      end
+      paths << u if u && !u.empty?
+      paths << servbay_orig_default_dir
+      servbay_orig_default_path.each { |p| paths << p if p && !p.empty? }
+      paths.uniq
+    end
+  end
+end
+"""
+
+
+def _apply_user_home_package_defaults(pkg_name, package_root, stage, expected, mapping):
+    """Inject non-invasive user-home default configs into staged Node.js / Ruby payloads."""
+    root_dir = stage / package_root
+    if pkg_name == "node":
+        # npm builtin config (lowest priority; user ~/.npmrc and NPM_CONFIG_PREFIX win)
+        candidates = [
+            package_root + "/bin/node_modules/npm/npmrc",
+            package_root + "/node_modules/npm/npmrc",
+        ]
+        target_rel = None
+        for rel in candidates:
+            npm_dir = (stage / rel).parent
+            if npm_dir.is_dir():
+                target_rel = rel
+                break
+        if target_rel is None:
+            target_rel = package_root + "/etc/npmrc"
+        target_path = stage / target_rel
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        existing = target_path.read_text(encoding="utf-8") if target_path.is_file() else ""
+        if "prefix=" not in existing:
+            content = existing
+            if content and not content.endswith("\n"):
+                content += "\n"
+            content += SERVBAY_WINDOWS_NPMRC
+            target_path.write_text(content, encoding="utf-8")
+            digest = package_meta.sha256(target_path)
+            size = target_path.stat().st_size
+            expected[target_rel] = digest
+            updated_existing = False
+            for rec in mapping:
+                if rec.get("target_path") == target_rel:
+                    rec["bytes"] = size
+                    rec["sha256"] = digest
+                    rec["patched"] = "servbay-user-home-default"
+                    updated_existing = True
+                    break
+            if not updated_existing:
+                mapping.append({
+                    "source_path": None,
+                    "target_path": target_rel,
+                    "bytes": size,
+                    "sha256": digest,
+                    "generated": "servbay-user-home-default",
+                })
+    elif pkg_name == "ruby":
+        ruby_lib = root_dir / "lib" / "ruby"
+        if not ruby_lib.is_dir():
+            return
+        for abi_dir in sorted(ruby_lib.iterdir()):
+            rubygems_dir = abi_dir / "rubygems"
+            if not rubygems_dir.is_dir():
+                continue
+            hook_path = rubygems_dir / "defaults" / "operating_system.rb"
+            hook_path.parent.mkdir(parents=True, exist_ok=True)
+            rel = hook_path.relative_to(stage).as_posix()
+            existing = hook_path.read_text(encoding="utf-8") if hook_path.is_file() else ""
+            if SERVBAY_RUBYGEMS_OS_HOOK_MARKER in existing:
+                continue
+            # Append to preserve RubyInstaller's own MSYS2/DevKit hooks when present.
+            content = existing
+            if content and not content.endswith("\n"):
+                content += "\n"
+            content += SERVBAY_RUBYGEMS_OS_HOOK.lstrip("\n")
+            hook_path.write_text(content, encoding="utf-8")
+            digest = package_meta.sha256(hook_path)
+            size = hook_path.stat().st_size
+            expected[rel] = digest
+            updated_existing = False
+            for rec in mapping:
+                if rec.get("target_path") == rel:
+                    rec["bytes"] = size
+                    rec["sha256"] = digest
+                    rec["patched"] = "servbay-user-home-default"
+                    updated_existing = True
+                    break
+            if not updated_existing:
+                mapping.append({
+                    "source_path": None,
+                    "target_path": rel,
+                    "bytes": size,
+                    "sha256": digest,
+                    "generated": "servbay-user-home-default",
+                })
+
+
 def repack(source, identity, producer, minimum_os, output_dir, *, seven_zip=None, compression_level=7):
     """Produce a new verified bundle from an explicitly pinned local v1 archive.
 
@@ -177,6 +311,7 @@ def repack(source, identity, producer, minimum_os, output_dir, *, seven_zip=None
             expected[record["target_path"]] = record["sha256"]
         if move_verified and set(windows_archive.staging_files(stage)) != set(expected):
             raise ValueError("Moved staged Windows files differ from the verified inventory")
+        _apply_user_home_package_defaults(row["name"], layout["package_root"], stage, expected, mapping)
         for default in defaults:
             default["sha256"] = expected[default["archive_path"]]
         bundle = temporary / "bundle"

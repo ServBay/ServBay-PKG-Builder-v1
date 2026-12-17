@@ -425,6 +425,13 @@ def stage_prebuilt_archive(
                     if arch_dir.is_dir() and arch_dir.name != keep_arch:
                         shutil.rmtree(arch_dir, ignore_errors=True)
 
+    # Default npm global prefix to user $HOME (~/.npm-global) via package globalconfig.
+    # User ~/.npmrc and NPM_CONFIG_PREFIX naturally take higher precedence.
+    if spec.name == "node":
+        etc_dir = payload_root / "etc"
+        etc_dir.mkdir(parents=True, exist_ok=True)
+        (etc_dir / "npmrc").write_text("prefix=${HOME}/.npm-global\n", encoding="utf-8")
+
     # Ensure entrypoint is present and executable (when non-PHP script)
     entrypoint = Path(staged_root).resolve() / layout["entrypoint"]["path"]
     if not entrypoint.exists():
