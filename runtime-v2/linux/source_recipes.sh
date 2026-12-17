@@ -1015,6 +1015,35 @@ if [[ "${PKG}" != "minio" && "${PKG}" != "caddy" ]]; then
   strip_and_rewrite_origin "${DEST}"
 fi
 
+# Convert any absolute symlinks pointing inside ${DEST} (e.g. PHP 5.3/5.4 bin/phar -> ${DEST}/bin/phar.phar)
+# into relative symlinks so archives never contain external staging paths rejected by Uploader.
+python3 - "${DEST}" <<'PY'
+import os, sys
+from pathlib import Path
+
+dest = Path(sys.argv[1]).resolve()
+fixed = 0
+for dirpath, dirnames, filenames in os.walk(str(dest)):
+    for name in list(dirnames) + list(filenames):
+        p = Path(dirpath) / name
+        if not p.is_symlink():
+            continue
+        target = os.readlink(p)
+        if not os.path.isabs(target):
+            continue
+        resolved = Path(target).resolve()
+        try:
+            resolved.relative_to(dest)
+        except ValueError:
+            continue
+        rel = os.path.relpath(str(resolved), str(p.parent))
+        p.unlink()
+        p.symlink_to(rel)
+        fixed += 1
+if fixed:
+    print(f"Rewrote {fixed} absolute staging symlink(s) to relative under {dest}")
+PY
+
 # Rewrite temporary staging shebangs (e.g. #!/work/staged/python/3.13/bin/python3.13 or
 # #!/work/staged/ruby/3.4/bin/ruby) into relocatable sibling-exec headers so pip3/gem/bundle
 # work from any installation root without hardcoded staging paths.
