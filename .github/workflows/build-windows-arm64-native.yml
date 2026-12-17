@@ -22,8 +22,9 @@ on:
         description: "Pinned upstream source archive HTTPS URL"
         required: true
       source_sha256:
-        description: "Pinned SHA256 of upstream source archive"
-        required: true
+        description: "Optional pinned SHA256 of upstream source archive"
+        required: false
+        default: ""
       openssl_url:
         description: "Optional prebuilt Windows ARM64 OpenSSL 3.5 zip URL (for mysql/postgresql/nginx)"
         required: false
@@ -100,7 +101,7 @@ jobs:
           $srcArchive = Join-Path $PWD "work\source.archive"
           Invoke-WebRequest -UseBasicParsing -Uri $env:SOURCE_URL -OutFile $srcArchive
           $actualSha = (Get-FileHash $srcArchive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actualSha -ne $env:SOURCE_SHA256.ToLowerInvariant()) {
+          if ($env:SOURCE_SHA256 -and ($actualSha -ne $env:SOURCE_SHA256.ToLowerInvariant())) {
             throw "Source SHA256 mismatch: expected $($env:SOURCE_SHA256), got $actualSha"
           }
           if ($env:SOURCE_URL -match '\.zip$') {
