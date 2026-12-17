@@ -196,19 +196,23 @@ jobs:
               if "crc32/crc32_x86.c" in t and re.search(r"(?m)^IF\(MSVC\)\r?$", t):
                   t = re.sub(r"(?m)^IF\(MSVC\)\r?$", "IF(FALSE)", t, count=1)
                   changed = True
-              crc_arm = src / "mysys/crc32/crc32_arm64.c"
-              if "ELSEIF(MSVC_ARM64)" in t and crc_arm.is_file():
-                  ct = crc_arm.read_text(encoding="utf-8", errors="ignore")
-                  if "sys/auxv.h" in ct and "_WIN32" not in ct:
-                      t = t.replace("ELSEIF(MSVC_ARM64)", "ELSEIF(FALSE)", 1)
-                      changed = True
+              if "ELSEIF(MSVC_ARM64)" in t:
+                  t = t.replace("ELSEIF(MSVC_ARM64)", "ELSEIF(FALSE)", 1)
+                  changed = True
               if changed:
                   mysys_cm.write_text(t, encoding="utf-8")
           sql_cm = src / "sql/CMakeLists.txt"
           if sql_cm.is_file():
               t = sql_cm.read_text(encoding="utf-8", errors="ignore")
-              if "SET(_PLATFORM x64)" in t:
-                  sql_cm.write_text(t.replace("SET(_PLATFORM x64)", "SET(_PLATFORM ARM64)"), encoding="utf-8")
+              t2 = re.sub(r"SET\(_PLATFORM\s+x64\)", "SET(_PLATFORM ARM64)", t)
+              if t2 != t:
+                  sql_cm.write_text(t2, encoding="utf-8")
+          def_js = src / "win/create_def_file.js"
+          if def_js.is_file():
+              t = def_js.read_text(encoding="utf-8", errors="ignore")
+              old_is64 = 'var is64 = args.Item(0).toLowerCase() == "x64";'
+              if old_is64 in t:
+                  def_js.write_text(t.replace(old_is64, 'var is64 = args.Item(0).toLowerCase() == "x64" || args.Item(0).toLowerCase() == "arm64";'), encoding="utf-8")
           for p in src.rglob("*"):
               if p.is_file() and (p.name == "CMakeLists.txt" or p.suffix.lower() in (".js", ".cmake", ".pl", ".py")):
                   t = p.read_text(encoding="utf-8", errors="ignore")
@@ -324,14 +328,25 @@ jobs:
               t = bi.read_text(encoding="utf-8", errors="ignore")
               if "!defined(_M_IX86) && !defined(_M_ARM64) && !defined(_M_X64)" in t:
                   bi.write_text(t.replace("!defined(_M_IX86) && !defined(_M_ARM64) && !defined(_M_X64)", "!defined(_M_IX86) && !defined(_M_X64)"), encoding="utf-8")
-          # MySQL 8.1.0 MSVC 14.52 two-phase lookup fix: forward-declare Role_id operator== right after sql_auth_cache.h
+          # MySQL 8.1.0 MSVC 14.52 fix (official 8.2.0 upstream fix: pair<const Role_id, Role_id> + forward decls)
           auth_cc = src / "sql/auth/sql_authorization.cc"
           if auth_cc.is_file():
               t = auth_cc.read_text(encoding="utf-8", errors="ignore")
+              t2 = t.replace(
+                  "bool operator==(const std::pair<const Role_id, const Role_id> &a,",
+                  "bool operator==(const std::pair<const Role_id, Role_id> &a,",
+              )
               inc = '#include "sql/auth/sql_auth_cache.h"'
-              fwd = "bool operator==(const Role_id &a, const Role_id &b);"
-              if inc in t and fwd not in t.split(inc, 1)[0] and (inc + "\n" + fwd) not in t:
-                  auth_cc.write_text(t.replace(inc, inc + "\n" + fwd, 1), encoding="utf-8")
+              fwd = (
+                  "bool operator==(const Role_id &a, const Role_id &b);\n"
+                  "bool operator==(const Role_id &a, const std::string &b);\n"
+                  "bool operator==(const std::pair<Role_id, bool> &a, const std::string &b);\n"
+                  "bool operator==(const std::pair<const Role_id, Role_id> &a, const Auth_id_ref &b);"
+              )
+              if inc in t2 and "bool operator==(const std::pair<const Role_id, Role_id> &a, const Auth_id_ref &b);" not in t2:
+                  t2 = t2.replace(inc, inc + "\n" + fwd, 1)
+              if t2 != t:
+                  auth_cc.write_text(t2, encoding="utf-8")
           '@
             python -c $mysqlPatch "$src"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 patch failed" }
