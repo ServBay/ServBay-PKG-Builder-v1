@@ -435,6 +435,140 @@ build_php() {
     --common "${COMMON}"
 
   local patch_dir="${REPO_ROOT}/runtime-v2/patch"
+  # Legacy PHP 5.3-5.6 branch (UTM Rocky 8 verified: GCC 8.5 + isolated OpenSSL 1.1.1k + ServBay patches)
+  case "${series}" in
+    5.3|5.4|5.5|5.6)
+      local ssl11
+      ssl11="$(prepare_ssl11_prefix)"
+      local ft_shim="/tmp/servbay-php5-ft-shim"
+      rm -rf "${ft_shim}" && mkdir -p "${ft_shim}/bin"
+      ln -s "${COMMON}/include" "${ft_shim}/include"
+      ln -s "${COMMON}/lib" "${ft_shim}/lib"
+      cat > "${ft_shim}/bin/freetype-config" <<'FT_SHIM'
+#!/bin/sh
+case "$1" in
+  --cflags) pkg-config --cflags freetype2 ;;
+  --libs)   pkg-config --libs freetype2 ;;
+  --ftversion) pkg-config --modversion freetype2 ;;
+  *) echo "/opt/servbay/packages/common" ;;
+esac
+FT_SHIM
+      chmod +x "${ft_shim}/bin/freetype-config"
+      local p5_patches=()
+      case "${series}" in
+        5.3) p5_patches=( "php5.3/php5.3-servbay-complete.patch:p1" ) ;;
+        5.4) p5_patches=( "php5.4/php5.4-servbay-complete.patch:p1" ) ;;
+        5.5) p5_patches=( "php5.5/php5.5-servbay-complete.patch:p1" ) ;;
+        5.6) p5_patches=(
+               "php5.6/php-5.6.x-intl_ICU_NAMESPACE.patch:p1"
+               "php5.6/php-5.6.x-mail-header.patch:p1"
+               "php5.6/php-5.6.x-OpenSSL-1.1.1.patch:p1"
+               "php5.6/php-mbstring-onig.6.9.patch:p0"
+               "php5.6/mbstring.patch:p0"
+               "php5.6/opcache.patch:p1"
+               "php7.1/icu.patch:p1"
+               "php5.6/libxml.patch:p1"
+               "php5.6/tidy-buffio-header.patch:p1"
+             ) ;;
+      esac
+      for spec in "${p5_patches[@]}"; do
+        local pf="${spec%%:*}"
+        local pl="${spec##*:}"
+        if [[ -f "${patch_dir}/${pf}" ]]; then
+          echo "==> Applying PHP ${series} patch: ${pf} (-${pl})"
+          patch --batch --forward "-${pl}" -i "${patch_dir}/${pf}" || true
+        fi
+      done
+      cp -f /usr/share/automake-*/config.guess config.guess || true
+      cp -f /usr/share/automake-*/config.sub config.sub || true
+      (
+        export CC=/usr/bin/gcc CXX=/usr/bin/g++
+        export PATH="${ft_shim}/bin:${COMMON}/bin:${PATH}"
+        export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
+        export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include"
+        export CFLAGS="-O2 -fPIC -fgnu89-inline -DTRUE=1 -DFALSE=0 -include stdbool.h ${CPPFLAGS}"
+        export CXXFLAGS="-O2 -fPIC -std=c++17 -DU_USING_ICU_NAMESPACE=1 -DTRUE=1 -DFALSE=0 ${CPPFLAGS}"
+        export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
+        export LD_LIBRARY_PATH="${ssl11}/lib:${COMMON}/lib"
+        if [[ "${series}" == "5.6" ]]; then
+          sed -i 's/bison_version_exclude="3.0"/bison_version_exclude=""/g; s/php_bison_version_exclude="3.0"/php_bison_version_exclude=""/g' Zend/acinclude.m4 || true
+          rm -f configure
+          ./buildconf --force
+          python3 -c 'from pathlib import Path; p=Path("configure"); p.write_text(p.read_text().replace("as_fn_error $? \"bison is required to build PHP/Zend when building a GIT checkout!\"", "echo skip"))'
+        fi
+        local p5_args=(
+          "--prefix=${DEST}"
+          "--with-config-file-path=${SERVBAY_ROOT}/etc/php/${series}"
+          "--with-config-file-scan-dir=${SERVBAY_ROOT}/etc/php/${series}/conf.d"
+          "--enable-fpm"
+          "--enable-bcmath"
+          "--enable-calendar"
+          "--enable-exif"
+          "--enable-ftp"
+          "--enable-intl"
+          "--enable-mbstring"
+          "--enable-mysqlnd"
+          "--enable-pcntl"
+          "--enable-shmop"
+          "--enable-soap"
+          "--enable-sockets"
+          "--enable-sysvmsg"
+          "--enable-sysvsem"
+          "--enable-sysvshm"
+          "--with-curl=${COMMON}"
+          "--with-gettext"
+          "--with-ldap=${COMMON}"
+          "--with-openssl=${ssl11}"
+          "--with-pgsql=${COMMON}"
+          "--with-pdo-pgsql=${COMMON}"
+          "--with-xsl=${COMMON}"
+          "--with-zlib=${COMMON}"
+          "--with-bz2=${COMMON}"
+          "--with-gmp=${COMMON}"
+          "--with-readline=${COMMON}"
+          "--with-mysql=mysqlnd"
+          "--with-mysqli=mysqlnd"
+          "--with-pdo-mysql=mysqlnd"
+          "--with-pdo-sqlite"
+          "--with-sqlite3"
+          "--with-gd"
+          "--with-jpeg-dir=${COMMON}"
+          "--with-png-dir=${COMMON}"
+          "--with-freetype-dir=${ft_shim}"
+          "--with-icu-dir=${COMMON}"
+          "--with-libxml-dir=${COMMON}"
+          "--enable-zip"
+        )
+        [[ "${series}" == "5.5" || "${series}" == "5.6" ]] && p5_args+=( "--enable-opcache" )
+        [[ "${series}" == "5.6" ]] && p5_args+=( "--with-libzip=${COMMON}" "--with-onig=${COMMON}" )
+        ./configure "${p5_args[@]}"
+        python3 - Makefile "${ssl11}" <<'PHP5_MK'
+import sys, re
+from pathlib import Path
+p = Path(sys.argv[1])
+ssl11 = sys.argv[2]
+s = p.read_text().replace("-std=c++11", "-std=c++17")
+s = re.sub(r'-lzip\b', '-lzip -llzma -lzstd -lbz2 -lz', s)
+def repl_extra(m):
+    line = m.group(0)
+    line = re.sub(r'(?<![\w/-])-lssl\b', f'{ssl11}/lib/libssl.so.1.1', line)
+    line = re.sub(r'(?<![\w/-])-lcrypto\b', f'{ssl11}/lib/libcrypto.so.1.1', line)
+    return line + " -ltinfow -lstdc++ -Wl,--allow-multiple-definition"
+s = re.sub(r'^EXTRA_LIBS = .*$', repl_extra, s, flags=re.M)
+s = re.sub(r'^EXTRA_LDFLAGS = ', f'EXTRA_LDFLAGS = -L{ssl11}/lib ', s, flags=re.M)
+p.write_text(s)
+PHP5_MK
+        make -j"${JOBS}"
+        make install
+        mkdir -p "${DEST}/lib"
+        cp -L "${ssl11}/lib/libssl.so.1.1" "${ssl11}/lib/libcrypto.so.1.1" "${DEST}/lib/"
+        chmod 0755 "${DEST}/lib/libssl.so.1.1" "${DEST}/lib/libcrypto.so.1.1"
+      )
+      rm -rf "${ft_shim}"
+      return 0
+      ;;
+  esac
+
   local patches=()
   case "${series}" in
     7.0) patches=( "php-openssl3/openssl.patch:p1" "php7.0/icu.patch:p0" "php7.0/icu-2.patch:p1" "php7.0/zend-sprintf.patch:p1" "php7.0/gd-configure-runtime-test.patch:p1" "php7.0/tidy-buffio-header.patch:p1" ) ;;
@@ -635,6 +769,76 @@ build_mysql() {
     local ssl_root="${OPENSSL_PREFIX}"
     local bundle_ssl11=0
     case "${series}" in
+      5.1)
+        # UTM Rocky 8 verified: GCC 8.5 + ./configure + bundled SSL + patched FIND_PROC
+        cd "${SRC_DIR}"
+        export CC=/usr/bin/gcc CXX=/usr/bin/g++
+        export CFLAGS="-O2 -fPIC -I${COMMON}/include"
+        export CXXFLAGS="-O2 -fPIC -std=gnu++98 -I${COMMON}/include"
+        export LDFLAGS="-L${COMMON}/lib -Wl,-rpath-link,${COMMON}/lib"
+        cp -f /usr/share/automake-*/config.guess config.guess || true
+        cp -f /usr/share/automake-*/config.sub config.sub || true
+        python3 - configure <<'MY51_CFG'
+from pathlib import Path
+p = Path("configure")
+lines = p.read_text(errors="surrogateescape").splitlines(True)
+out, i = [], 0
+while i < len(lines):
+    if 'Could not find the right ps and/or grep switches.' in lines[i]:
+        out.append('FIND_PROC="ps -p \\$\\$PID | grep -v grep | grep mysqld > /dev/null"\n')
+        while i < len(lines) and 'exit 1' not in lines[i]:
+            i += 1
+        i += 1
+        continue
+    out.append(lines[i])
+    i += 1
+p.write_text("".join(out), errors="surrogateescape")
+MY51_CFG
+        ./configure --prefix="${DEST}" \
+          --with-extra-charsets=all --with-zlib-dir=bundled --with-pthread \
+          --with-charset=utf8 --with-collation=utf8_general_ci --enable-local-infile \
+          --with-ssl=bundled --without-embedded-server --without-debug \
+          --with-named-curses-libs="${COMMON}/lib/libtinfow.so"
+        make -j"${JOBS}"
+        make install
+        exit 0
+        ;;
+      5.5)
+        # UTM Rocky 8 verified: GCC 8.5 + aarch64 va_list patch + bundled SSL/zlib
+        export CC=/usr/bin/gcc CXX=/usr/bin/g++
+        export CXXFLAGS="-O2 -fPIC -std=gnu++98"
+        if [[ -f "${SRC_DIR}/sql-common/client_plugin.c" ]]; then
+          python3 - "${SRC_DIR}/sql-common/client_plugin.c" <<'MY55_VA'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+s = s.replace("add_plugin(&mysql, *builtin, 0, 0, 0);", "{ va_list _dv; memset(&_dv, 0, sizeof(_dv)); add_plugin(&mysql, *builtin, 0, 0, _dv); }")
+s = s.replace("plugin= add_plugin(mysql, plugin, 0, 0, 0);", "{ va_list _dv; memset(&_dv, 0, sizeof(_dv)); plugin= add_plugin(mysql, plugin, 0, 0, _dv); }")
+p.write_text(s)
+MY55_VA
+        fi
+        cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_INSTALL_PREFIX="${DEST}" \
+          -DWITH_SSL=bundled \
+          -DWITH_ZLIB=bundled \
+          -DCURSES_LIBRARY="${COMMON}/lib/libtinfow.so" \
+          -DCURSES_INCLUDE_PATH="${curses_inc}" \
+          -DWITH_UNIT_TESTS=OFF \
+          -DINSTALL_MYSQLTESTDIR=""
+        cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
+        cmake --install "${SRC_DIR}/_build"
+        exit 0
+        ;;
+      5.6)
+        # UTM Rocky 8 verified: GCC 8.5 + isolated OpenSSL 1.1.1k + bundled zlib
+        export CC=/usr/bin/gcc CXX=/usr/bin/g++
+        export CXXFLAGS="-O2 -fPIC -std=gnu++98"
+        ssl_root="$(prepare_ssl11_prefix)"
+        bundle_ssl11=1
+        extra_cmake+=( "-DWITH_ZLIB=bundled" )
+        ;;
       5.7)
         # UTM Rocky 8 verified: GCC 8.5 + Boost 1.59.0 + isolated OpenSSL 1.1.1k
         export CC=/usr/bin/gcc CXX=/usr/bin/g++
@@ -647,6 +851,7 @@ build_mysql() {
           "-DWITH_BOOST=${bdir}/boost_1_59_0"
           "-DWITH_ZLIB=bundled"
           "-DWITH_LZ4=bundled"
+          "-DWITHOUT_GROUP_REPLICATION=1"
         )
         ;;
       8.0|8.1|8.2)
@@ -663,7 +868,10 @@ build_mysql() {
         )
         ;;
       *)
+        # MySQL 9.x requires explicit CMAKE_C/CXX_COMPILER on RHEL8/Rocky8 to avoid demanding gcc-toolset-13
         extra_cmake+=(
+          "-DCMAKE_C_COMPILER=/opt/rh/gcc-toolset-12/root/usr/bin/gcc"
+          "-DCMAKE_CXX_COMPILER=/opt/rh/gcc-toolset-12/root/usr/bin/g++"
           "-DWITH_ZLIB=bundled"
           "-DWITH_ZSTD=bundled"
           "-DWITH_LZ4=bundled"
