@@ -138,27 +138,100 @@ jobs:
           $inst = Join-Path $PWD "work\install"
 
           if ($env:PKG_NAME -eq "mariadb") {
-            # MariaDB 10.10..13.1 native MSVC ARM64 with unified OpenSSL 3.5.0 ARM64
-            # Ensure any create_def_file / dumpsymbols helper targets ARM64 instead of x64
-            Get-ChildItem "$src" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".js",".cmake",".pl",".py" } | ForEach-Object {
-              $c = [System.IO.File]::ReadAllText($_.FullName)
-              if ($c.Contains("dumpsymbols.rsp") -and ($c -match '(?i)machine:(x64|amd64)')) {
-                $c = $c -replace '(?i)/machine:(x64|amd64)', '/MACHINE:ARM64' -replace '(?i)machine:(x64|amd64)', 'MACHINE:ARM64'
-                [System.IO.File]::WriteAllText($_.FullName, $c, (New-Object System.Text.UTF8Encoding $false))
-              }
+            # MariaDB 10.4..13.1 native MSVC ARM64 (UTM-verified ARM64 patches for 10.4..10.9; zero-patch for 10.10..13.1)
+            $mdbPatch = @'
+          import re, sys
+          from pathlib import Path
+          src = Path(sys.argv[1])
+          st = src / "mysys/stacktrace.c"
+          if st.is_file():
+              t = st.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "frame.AddrStack.Offset= context.Rsp;" in t:
+                  rep = (
+                      "  frame.AddrStack.Offset= context.Rsp;\n"
+                      "#elif (defined _M_ARM64)\n"
+                      "  machine = IMAGE_FILE_MACHINE_ARM64;\n"
+                      "  frame.AddrFrame.Offset= context.Fp;\n"
+                      "  frame.AddrPC.Offset=    context.Pc;\n"
+                      "  frame.AddrStack.Offset= context.Sp;\n"
+                      "#else"
+                  )
+                  t = t.replace("  frame.AddrStack.Offset= context.Rsp;\r\n#else", rep).replace("  frame.AddrStack.Offset= context.Rsp;\n#else", rep)
+                  st.write_text(t, encoding="utf-8")
+          rd = src / "include/my_rdtsc.h"
+          if rd.is_file():
+              t = rd.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "# elif defined _WIN32 || defined __i386__ || defined __x86_64__" in t:
+                  t = t.replace(
+                      "# elif defined _WIN32 || defined __i386__ || defined __x86_64__",
+                      "# elif defined(_M_ARM64)\n  return _ReadStatusReg(ARM64_CNTVCT);\n# elif defined _WIN32 || defined __i386__ || defined __x86_64__",
+                      1,
+                  )
+                  rd.write_text(t, encoding="utf-8")
+          dl = src / "mysys/my_delete.c"
+          if dl.is_file():
+              t = dl.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "tsc= __rdtsc();" in t:
+                  t = t.replace("tsc= __rdtsc();", "#ifdef _M_ARM64\n    tsc= _ReadStatusReg(ARM64_CNTVCT);\n#else\n    tsc= __rdtsc();\n#endif")
+                  dl.write_text(t, encoding="utf-8")
+          uv = src / "storage/innobase/include/univ.i"
+          if uv.is_file():
+              t = uv.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "# elif defined __WIN__" in t:
+                  t = t.replace("# elif defined __WIN__", "# elif defined(__WIN__) && !defined(_M_ARM64)")
+                  uv.write_text(t, encoding="utf-8")
+          crc = src / "storage/innobase/ut/ut0crc32.cc"
+          if crc.is_file():
+              t = crc.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "#if (defined(__GNUC__) && defined(__x86_64__)) || defined(_MSC_VER)" in t:
+                  t = t.replace(
+                      "#if (defined(__GNUC__) && defined(__x86_64__)) || defined(_MSC_VER)",
+                      "#if (defined(__GNUC__) && defined(__x86_64__)) || (defined(_MSC_VER) && !defined(_M_ARM64))",
+                  )
+                  crc.write_text(t, encoding="utf-8")
+          for p in src.rglob("*"):
+              if p.is_file() and p.suffix.lower() in (".js", ".cmake", ".pl", ".py"):
+                  t = p.read_text(encoding="utf-8", errors="ignore")
+                  if "dumpsymbols.rsp" in t and re.search(r"(?i)machine:(x64|amd64)", t):
+                      t = re.sub(r"(?i)/machine:(x64|amd64)", "/MACHINE:ARM64", t)
+                      t = re.sub(r"(?i)machine:(x64|amd64)", "MACHINE:ARM64", t)
+                      p.write_text(t, encoding="utf-8")
+          '@
+            python -c $mdbPatch "$src"
+            if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 patch failed" }
+
+            $sslRoot = $env:OPENSSL_ARM64_ROOT
+            if ($env:PKG_VERSION -like "10.4.*") {
+              # MariaDB 10.4 requires OpenSSL 1.1.x; build native ARM64 OpenSSL 1.1.1w (UTM-verified)
+              $ssl11Src = Join-Path $PWD "work\ssl11-src"
+              $ssl11Dst = Join-Path $PWD "work\ssl11-arm64"
+              $ssl11Tar = Join-Path $PWD "work\openssl-1.1.1w.tar.gz"
+              New-Item -ItemType Directory -Force -Path $ssl11Src, $ssl11Dst | Out-Null
+              Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz" -OutFile $ssl11Tar
+              & tar.exe -xzf $ssl11Tar -C $ssl11Src --strip-components=1
+              $ssl11Cmd = @"
+              call "$env:VCVARSALL" arm64
+              cd /d "$ssl11Src"
+              perl Configure VC-WIN64-ARM no-asm no-tests "--prefix=$ssl11Dst" "--openssldir=$ssl11Dst\ssl" || exit /b 1
+              nmake build_libs || exit /b 1
+              nmake install_sw || exit /b 1
+          "@
+              Set-Content -Path "work\ssl11.cmd" -Value $ssl11Cmd -Encoding ascii; cmd.exe /c "work\ssl11.cmd"
+              if ($LASTEXITCODE -ne 0) { throw "OpenSSL 1.1.1w ARM64 build failed" }
+              $sslRoot = $ssl11Dst
             }
-            $sslArgs = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$env:OPENSSL_ARM64_ROOT`"" } else { "-DWITH_SSL=bundled" }
+            $sslArgs = if ($sslRoot) { "-DCMAKE_PREFIX_PATH=`"$sslRoot`" -DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$sslRoot`"" } else { "-DWITH_SSL=bundled" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DPLUGIN_TOKUDB=NO -DPLUGIN_ROCKSDB=NO -DPLUGIN_DUCKDB=NO -DCONNECT_WITH_ODBC=OFF -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DPLUGIN_TOKUDB=NO -DPLUGIN_ROCKSDB=NO -DPLUGIN_DUCKDB=NO -DPLUGIN_MROONGA=NO -DCONNECT_WITH_ODBC=OFF -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
             python -c "import pathlib, re; [p.write_text(re.sub(r'(file\(INSTALL\b[^)]*\.pdb\"[^)]*)(\)\s*)', lambda m: m.group(1) + (' OPTIONAL' if 'OPTIONAL' not in m.group(1) else '') + m.group(2), p.read_text(encoding='utf-8')), encoding='utf-8') for p in pathlib.Path(r'$bld').rglob('cmake_install.cmake')]" || exit /b 1
             cmake --install "$bld" || exit /b 1
           "@
             Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 build failed" }
-            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin")) {
-              Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
+            if ($sslRoot -and (Test-Path "$sslRoot\bin\*.dll")) {
+              Copy-Item "$sslRoot\bin\*.dll" "$inst\bin\" -Force
             }
             if (-not (Test-Path "$inst\bin\mysqld.exe") -and (Test-Path "$inst\bin\mariadbd.exe")) {
               Copy-Item "$inst\bin\mariadbd.exe" "$inst\bin\mysqld.exe" -Force
@@ -170,14 +243,27 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 mysqld.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "mysql") {
-            # Verified core MySQL ARM64 patches (OpenSSL 3.5 LTS static across 8.4/9.x)
+            # Verified core MySQL ARM64 patches (OpenSSL 3.5 LTS static across 8.0..9.x)
             if ($env:OPENSSL_ARM64_ROOT -and -not (Test-Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c")) {
               Set-Content -Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c" -Value "/* static OpenSSL 3.5 */" -Encoding ascii
+            }
+            $extraMysqlArgs = "-DWITH_ROUTER=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+            if ($env:PKG_VERSION -like "9.*") {
+              $extraMysqlArgs += " -DWITH_AUTHENTICATION_WEBAUTHN=OFF"
+            }
+            if ($env:PKG_VERSION -match '^8\.[012]\.') {
+              $boostDir = Join-Path $PWD "work\boost177"
+              $boostTar = Join-Path $PWD "work\boost_1_77_0.tar.gz"
+              New-Item -ItemType Directory -Force -Path $boostDir | Out-Null
+              Invoke-WebRequest -UseBasicParsing -Uri "https://archives.boost.io/release/1.77.0/source/boost_1_77_0.tar.gz" -OutFile $boostTar
+              & tar.exe -xzf $boostTar -C $boostDir
+              $extraMysqlArgs += " -DWITH_BOOST=`"$boostDir\boost_1_77_0`""
             }
             $mysqlPatch = @'
           import sys
           from pathlib import Path
           src = Path(sys.argv[1])
+          work_root = src.parent
           ssl_cmake = src / "cmake/ssl.cmake"
           if ssl_cmake.is_file():
               t = ssl_cmake.read_text(encoding="utf-8")
@@ -212,11 +298,15 @@ jobs:
                       t.replace("|| defined(_WIN32)", "|| (defined(_WIN32) && !defined(_M_ARM64))"),
                       encoding="utf-8",
                   )
+          # Boost 1.77 bug: intel_intrinsics.hpp excludes _M_ARM64 from undefining BOOST_MP_HAS_IMMINTRIN_H
+          for bi in list(src.rglob("intel_intrinsics.hpp")) + list((work_root / "boost177").rglob("intel_intrinsics.hpp") if (work_root / "boost177").is_dir() else []):
+              t = bi.read_text(encoding="utf-8", errors="ignore")
+              if "!defined(_M_IX86) && !defined(_M_ARM64) && !defined(_M_X64)" in t:
+                  bi.write_text(t.replace("!defined(_M_IX86) && !defined(_M_ARM64) && !defined(_M_X64)", "!defined(_M_IX86) && !defined(_M_X64)"), encoding="utf-8")
           '@
             python -c $mysqlPatch "$src"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 patch failed" }
             $sslArg = if ($env:OPENSSL_ARM64_ROOT) { "-DWITH_SSL=""$env:OPENSSL_ARM64_ROOT""" } else { "-DWITH_SSL=system" }
-            $extraMysqlArgs = if ($env:PKG_VERSION -like "9.*") { "-DWITH_AUTHENTICATION_WEBAUTHN=OFF" } else { "" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
             cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArg $extraMysqlArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= || exit /b 1
