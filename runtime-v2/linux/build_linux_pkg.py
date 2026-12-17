@@ -221,6 +221,9 @@ STANDARD_LINUX_BASE_LIBS = {
 }
 
 SKIP_OPTIONAL_SO_PACKAGES = {"openjdk", "ollama", "dotnetsdk", "mono"}
+SKIP_OPTIONAL_GUI_BINARIES = {
+    "openjdk": {"appletviewer", "policytool"},
+}
 
 
 def _elf_needed(path: Path) -> list[str]:
@@ -253,6 +256,8 @@ def verify_elf_needed(payload_root: Path, pkg_name: str, runtime_common: Path | 
         if any(part == "testdata" for part in item.parts):
             continue
         if pkg_name in SKIP_OPTIONAL_SO_PACKAGES and item.parent.name not in ("bin", "sbin"):
+            continue
+        if item.name in SKIP_OPTIONAL_GUI_BINARIES.get(pkg_name, ()):
             continue
         try:
             with item.open("rb") as h:
