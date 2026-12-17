@@ -192,14 +192,23 @@ jobs:
           mysys_cm = src / "mysys/CMakeLists.txt"
           if mysys_cm.is_file():
               t = mysys_cm.read_text(encoding="utf-8", errors="ignore")
-              if "crc32/crc32_x86.c" in t:
-                  t = re.sub(
-                      r"(?m)^IF\(MSVC\)\r?$",
-                      "IF(FALSE)",
-                      t,
-                      count=1,
-                  )
+              changed = False
+              if "crc32/crc32_x86.c" in t and re.search(r"(?m)^IF\(MSVC\)\r?$", t):
+                  t = re.sub(r"(?m)^IF\(MSVC\)\r?$", "IF(FALSE)", t, count=1)
+                  changed = True
+              crc_arm = src / "mysys/crc32/crc32_arm64.c"
+              if "ELSEIF(MSVC_ARM64)" in t and crc_arm.is_file():
+                  ct = crc_arm.read_text(encoding="utf-8", errors="ignore")
+                  if "sys/auxv.h" in ct and "_WIN32" not in ct:
+                      t = t.replace("ELSEIF(MSVC_ARM64)", "ELSEIF(FALSE)", 1)
+                      changed = True
+              if changed:
                   mysys_cm.write_text(t, encoding="utf-8")
+          sql_cm = src / "sql/CMakeLists.txt"
+          if sql_cm.is_file():
+              t = sql_cm.read_text(encoding="utf-8", errors="ignore")
+              if "SET(_PLATFORM x64)" in t:
+                  sql_cm.write_text(t.replace("SET(_PLATFORM x64)", "SET(_PLATFORM ARM64)"), encoding="utf-8")
           for p in src.rglob("*"):
               if p.is_file() and (p.name == "CMakeLists.txt" or p.suffix.lower() in (".js", ".cmake", ".pl", ".py")):
                   t = p.read_text(encoding="utf-8", errors="ignore")
@@ -315,14 +324,14 @@ jobs:
               t = bi.read_text(encoding="utf-8", errors="ignore")
               if "!defined(_M_IX86) && !defined(_M_ARM64) && !defined(_M_X64)" in t:
                   bi.write_text(t.replace("!defined(_M_IX86) && !defined(_M_ARM64) && !defined(_M_X64)", "!defined(_M_IX86) && !defined(_M_X64)"), encoding="utf-8")
-          # MySQL 8.1.0 MSVC 14.52 two-phase lookup fix: forward-declare Role_id operator== before first use
+          # MySQL 8.1.0 MSVC 14.52 two-phase lookup fix: forward-declare Role_id operator== right after sql_auth_cache.h
           auth_cc = src / "sql/auth/sql_authorization.cc"
           if auth_cc.is_file():
               t = auth_cc.read_text(encoding="utf-8", errors="ignore")
-              sig = "bool operator==(const Role_id &a, const std::string &b)"
-              fwd = "bool operator==(const Role_id &a, const Role_id &b);\n"
-              if sig in t and fwd not in t:
-                  auth_cc.write_text(t.replace(sig, fwd + sig, 1), encoding="utf-8")
+              inc = '#include "sql/auth/sql_auth_cache.h"'
+              fwd = "bool operator==(const Role_id &a, const Role_id &b);"
+              if inc in t and fwd not in t.split(inc, 1)[0] and (inc + "\n" + fwd) not in t:
+                  auth_cc.write_text(t.replace(inc, inc + "\n" + fwd, 1), encoding="utf-8")
           '@
             python -c $mysqlPatch "$src"
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 patch failed" }
