@@ -458,7 +458,7 @@ FT_SHIM
       case "${series}" in
         5.3) p5_patches=( "php5.3/php5.3-servbay-complete.patch:p1" ) ;;
         5.4) p5_patches=( "php5.4/php5.4-servbay-complete.patch:p1" ) ;;
-        5.5) p5_patches=( "php5.5/php5.5-servbay-complete.patch:p1" ) ;;
+        5.5) p5_patches=( "php5.5/php5.5-servbay-complete.patch:p1" "php7.1/icu.patch:p1" ) ;;
         5.6) p5_patches=(
                "php5.6/php-5.6.x-intl_ICU_NAMESPACE.patch:p1"
                "php5.6/php-5.6.x-mail-header.patch:p1"
