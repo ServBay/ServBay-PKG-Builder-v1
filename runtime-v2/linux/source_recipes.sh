@@ -305,6 +305,17 @@ build_apache() {
 
 build_postgresql() {
   cd "${SRC_DIR}"
+  local major="${VERSION%%.*}"
+  major="${major%%rc*}"
+  if (( major <= 10 )); then
+    if ! grep -q '#undef bool' src/include/utils/pg_locale.h 2>/dev/null; then
+      patch --batch --forward -p0 -i "${REPO_ROOT}/runtime-v2/patch/pgsql/icu-pg10.patch" || true
+    fi
+    patch --batch --forward -p1 -i "${REPO_ROOT}/runtime-v2/patch/pgsql/icu68.patch" || true
+  fi
+  local extra_cfg=()
+  (( major >= 14 )) && extra_cfg+=(--with-lz4)
+  (( major >= 15 )) && extra_cfg+=(--with-zstd)
   # Avoid shadowing PostgreSQL ecpg's own sqltypes.h with COMMON/include/sqltypes.h (unixODBC);
   # --with-includes appends external headers AFTER PostgreSQL's internal -I paths.
   (
@@ -318,8 +329,7 @@ build_postgresql() {
       --with-libxml \
       --with-libxslt \
       --with-uuid=e2fs \
-      --with-lz4 \
-      --with-zstd \
+      "${extra_cfg[@]}" \
       --with-readline \
       --with-includes="${COMMON}/include:${COMMON}/include/libxml2:${OPENSSL_PREFIX}/include" \
       --with-libraries="${COMMON}/lib:${OPENSSL_PREFIX}/lib"
