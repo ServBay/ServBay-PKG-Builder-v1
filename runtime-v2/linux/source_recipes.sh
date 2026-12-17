@@ -193,8 +193,22 @@ build_git() {
   make RUNTIME_PREFIX=YesPlease gitexecdir=libexec/git-core template_dir=share/git-core/templates NO_GETTEXT=1 NO_RUST=1 install
 }
 
+# Prepare isolated Rocky 8 OpenSSL 1.1.1k prefix (headers + libs only, NO /usr/lib64 pollution)
+# for legacy runtimes (Python 2.7/3.5-3.8, Ruby 2.4-3.0, PHP 5.3-5.6) verified on Rocky 8 UTM.
+prepare_ssl11_prefix() {
+  local ssl11="/tmp/servbay-ssl11-prefix"
+  rm -rf "${ssl11}" && mkdir -p "${ssl11}/include" "${ssl11}/lib"
+  cp -a /usr/include/openssl "${ssl11}/include/"
+  cp -L /usr/lib64/libssl.so.1.1 /usr/lib64/libcrypto.so.1.1 "${ssl11}/lib/"
+  ln -sf libssl.so.1.1 "${ssl11}/lib/libssl.so"
+  ln -sf libcrypto.so.1.1 "${ssl11}/lib/libcrypto.so"
+  echo "${ssl11}"
+}
+
 build_python() {
   cd "${SRC_DIR}"
+  local series
+  series="$(echo "${VERSION}" | awk -F. '{print $1"."$2}')"
   if [[ -f "Modules/getpath.py" ]]; then
     python3 - "Modules/getpath.py" <<'GETPATH_PY'
 import sys
@@ -213,19 +227,49 @@ if fix not in s and needle in s:
     print("Patched Modules/getpath.py for symlink-safe exec_prefix resolution")
 GETPATH_PY
   fi
-  # Link -ltinfo so Modules/readline*.so resolves libreadline.so.8 termcap symbols (UP/BC/PC/tgetent)
-  LIBS="-ltinfo ${LIBS:-}" ./configure \
-    --prefix="${DEST}" \
-    --enable-shared \
-    --with-openssl="${OPENSSL_PREFIX}" \
-    --with-system-ffi \
-    --with-system-expat \
-    --with-ensurepip=install
-  make -j"${JOBS}"
-  make install
+  case "${series}" in
+    2.7|3.5|3.6|3.7|3.8)
+      local ssl11
+      ssl11="$(prepare_ssl11_prefix)"
+      (
+        export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include"
+        export CFLAGS="-O2 -fPIC -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types ${CPPFLAGS}"
+        export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
+        export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
+        export LD_LIBRARY_PATH="${ssl11}/lib:${COMMON}/lib"
+        local ssl_arg=()
+        [[ "${series}" != "2.7" ]] && ssl_arg+=(--with-openssl="${ssl11}")
+        LIBS="-ltinfow ${LIBS:-}" ./configure \
+          --prefix="${DEST}" \
+          --enable-shared \
+          "${ssl_arg[@]}" \
+          --with-system-ffi \
+          --with-system-expat \
+          --with-ensurepip=install
+        make -j"${JOBS}"
+        make install
+        cp -L "${ssl11}/lib/libssl.so.1.1" "${ssl11}/lib/libcrypto.so.1.1" "${DEST}/lib/"
+        chmod 0755 "${DEST}/lib/libssl.so.1.1" "${DEST}/lib/libcrypto.so.1.1"
+      )
+      ;;
+    *)
+      # Link -ltinfow so Modules/readline*.so resolves libreadline.so.8 termcap symbols via Devlib
+      LIBS="-ltinfow ${LIBS:-}" ./configure \
+        --prefix="${DEST}" \
+        --enable-shared \
+        --with-openssl="${OPENSSL_PREFIX}" \
+        --with-system-ffi \
+        --with-system-expat \
+        --with-ensurepip=install
+      make -j"${JOBS}"
+      make install
+      ;;
+  esac
 }
 
 build_ruby() {
+  local series
+  series="$(echo "${VERSION}" | awk -F. '{print $1"."$2}')"
   local yaml_tmp
   yaml_tmp="$(mktemp -d)"
   (
@@ -239,16 +283,46 @@ build_ruby() {
     make install
   )
   cd "${SRC_DIR}"
-  ./configure \
-    --prefix="${DEST}" \
-    --enable-shared \
-    --enable-load-relative \
-    --disable-install-doc \
-    --with-openssl-dir="${OPENSSL_PREFIX}" \
-    --with-libyaml-dir="${yaml_tmp}/prefix" \
-    --with-opt-dir="${COMMON}"
-  make -j"${JOBS}"
-  make install
+  case "${series}" in
+    2.4|2.5|2.6|2.7|3.0)
+      if [[ "${series}" =~ ^(2\.[4-6])$ ]] && [[ -f ext/fiddle/closure.c ]]; then
+        sed -i 's/ffi_prep_closure(pcl, cif, callback, (void \*)self)/ffi_prep_closure_loc(pcl, cif, callback, (void *)self, pcl)/' ext/fiddle/closure.c
+      fi
+      local ssl11
+      ssl11="$(prepare_ssl11_prefix)"
+      (
+        export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include"
+        export CFLAGS="-O2 -fPIC -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types ${CPPFLAGS}"
+        export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
+        export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
+        export LD_LIBRARY_PATH="${ssl11}/lib:${COMMON}/lib"
+        ./configure \
+          --prefix="${DEST}" \
+          --enable-shared \
+          --enable-load-relative \
+          --disable-install-doc \
+          --with-openssl-dir="${ssl11}" \
+          --with-libyaml-dir="${yaml_tmp}/prefix" \
+          --with-opt-dir="${COMMON}"
+        make -j"${JOBS}"
+        make install
+        cp -L "${ssl11}/lib/libssl.so.1.1" "${ssl11}/lib/libcrypto.so.1.1" "${DEST}/lib/"
+        chmod 0755 "${DEST}/lib/libssl.so.1.1" "${DEST}/lib/libcrypto.so.1.1"
+      )
+      ;;
+    *)
+      ./configure \
+        --prefix="${DEST}" \
+        --enable-shared \
+        --enable-load-relative \
+        --disable-install-doc \
+        --with-openssl-dir="${OPENSSL_PREFIX}" \
+        --with-libyaml-dir="${yaml_tmp}/prefix" \
+        --with-opt-dir="${COMMON}"
+      make -j"${JOBS}"
+      make install
+      ;;
+  esac
   rm -rf "${yaml_tmp}"
   LD_LIBRARY_PATH="${DEST}/lib:${COMMON}/lib:${OPENSSL_PREFIX}/lib" \
     "${DEST}/bin/ruby" -rrbconfig -rrubygems -ropenssl -rpsych -rsocket \
@@ -476,6 +550,10 @@ build_php() {
 }
 
 build_mariadb() {
+  # Fix libxml2 2.13+ const compatibility in CONNECT engine (MariaDB 10.x)
+  if [[ -f "${SRC_DIR}/storage/connect/libdoc.cpp" ]] && grep -q 'xmlErrorPtr' "${SRC_DIR}/storage/connect/libdoc.cpp"; then
+    sed -i -e 's/xmlErrorPtr/const xmlError */g' -e 's/xmlResetError([^)]*)/xmlResetLastError()/g' "${SRC_DIR}/storage/connect/libdoc.cpp"
+  fi
   # Match mature macOS build_mariadb() flags:
   # -DWITH_READLINE=NO compiles MariaDB's bundled editline statically into bin/mariadb
   # so the client binary never depends on external libedit.so.0 at runtime.
