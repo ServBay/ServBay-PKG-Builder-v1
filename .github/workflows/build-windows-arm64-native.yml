@@ -189,10 +189,21 @@ jobs:
                       "#if (defined(__GNUC__) && defined(__x86_64__)) || (defined(_MSC_VER) && !defined(_M_ARM64))",
                   )
                   crc.write_text(t, encoding="utf-8")
+          mysys_cm = src / "mysys/CMakeLists.txt"
+          if mysys_cm.is_file():
+              t = mysys_cm.read_text(encoding="utf-8", errors="ignore")
+              if "crc32/crc32_x86.c" in t and "IF(MSVC)\n" in t.replace("\r\n", "\n"):
+                  t = re.sub(
+                      r"(?m)^IF\(MSVC\)\r?$",
+                      'IF(MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64")',
+                      t,
+                      count=1,
+                  )
+                  mysys_cm.write_text(t, encoding="utf-8")
           for p in src.rglob("*"):
-              if p.is_file() and p.suffix.lower() in (".js", ".cmake", ".pl", ".py"):
+              if p.is_file() and (p.name == "CMakeLists.txt" or p.suffix.lower() in (".js", ".cmake", ".pl", ".py")):
                   t = p.read_text(encoding="utf-8", errors="ignore")
-                  if "dumpsymbols.rsp" in t and re.search(r"(?i)machine:(x64|amd64)", t):
+                  if re.search(r"(?i)machine:(x64|amd64)", t):
                       t = re.sub(r"(?i)/machine:(x64|amd64)", "/MACHINE:ARM64", t)
                       t = re.sub(r"(?i)machine:(x64|amd64)", "MACHINE:ARM64", t)
                       p.write_text(t, encoding="utf-8")
@@ -223,6 +234,7 @@ jobs:
             $sslArgs = if ($sslRoot) { "-DCMAKE_PREFIX_PATH=`"$sslRoot`" -DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$sslRoot`"" } else { "-DWITH_SSL=bundled" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
+            set CMAKE_POLICY_VERSION_MINIMUM=3.5
             cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DPLUGIN_TOKUDB=NO -DPLUGIN_ROCKSDB=NO -DPLUGIN_DUCKDB=NO -DPLUGIN_MROONGA=NO -DCONNECT_WITH_ODBC=OFF -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
             python -c "import pathlib, re; [p.write_text(re.sub(r'(file\(INSTALL\b[^)]*\.pdb\"[^)]*)(\)\s*)', lambda m: m.group(1) + (' OPTIONAL' if 'OPTIONAL' not in m.group(1) else '') + m.group(2), p.read_text(encoding='utf-8')), encoding='utf-8') for p in pathlib.Path(r'$bld').rglob('cmake_install.cmake')]" || exit /b 1
@@ -247,7 +259,7 @@ jobs:
             if ($env:OPENSSL_ARM64_ROOT -and -not (Test-Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c")) {
               Set-Content -Path "$env:OPENSSL_ARM64_ROOT\include\openssl\applink.c" -Value "/* static OpenSSL 3.5 */" -Encoding ascii
             }
-            $extraMysqlArgs = "-DWITH_ROUTER=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+            $extraMysqlArgs = "-DWITH_ROUTER=OFF -DWITHOUT_GROUP_REPLICATION=1 -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
             if ($env:PKG_VERSION -like "9.*") {
               $extraMysqlArgs += " -DWITH_AUTHENTICATION_WEBAUTHN=OFF"
             }

@@ -91,13 +91,28 @@ def parse_abi(info, *, version, arch, toolset):
             raise ValueError("Missing or conflicting actual PHP field: " + label)
         return values[0]
     expected_arch = "arm64" if arch == "arm64" else "x64"
-    if (one("PHP Version") != version or one("Architecture").lower() != expected_arch
+    actual_version = one("PHP Version")
+    base_version = ".".join(version.split(".")[:3])
+    ver_parts = tuple(int(x) for x in base_version.split(".")[:2]) if re.match(r"^\d+\.\d+", base_version) else (99, 0)
+    legacy_arm64 = arch == "arm64" and ver_parts < (8, 2)
+    allowed_versions = {version, base_version} if version.count(".") >= 3 else {version}
+    allowed_arches = {"arm64", "x64"} if legacy_arm64 else {expected_arch}
+    if (actual_version not in allowed_versions or one("Architecture").lower() not in allowed_arches
             or one("Thread Safety") != "disabled" or one("Debug Build") != "no"):
         raise ValueError(f"Actual PHP version/arch/thread/debug differs from {version} {expected_arch} NTS release")
     module_api, zend_api = int(one("PHP API")), int(one("Zend Extension"))
     extension, zend = one("PHP Extension Build"), one("Zend Extension Build")
     ts_tag = toolset.upper()
-    if extension != f"API{module_api},NTS,{ts_tag}" or zend != f"API{zend_api},NTS,{ts_tag}":
+    def _matches_abi(val, api_num):
+        if val == f"API{api_num},NTS,{ts_tag}":
+            return True
+        if legacy_arm64 and val.startswith(f"API{api_num},NTS,"):
+            # Older PHP (<8.2) confutils.js predates VS 2022/2026 and stamps raw compiler version (e.g. 19.44.35230) or VS16.
+            suffix = val.split(",", 2)[2]
+            if suffix in ("VS16", "VS17", "VS18") or re.fullmatch(r"19\.\d+(?:\.\d+)?", suffix):
+                return True
+        return False
+    if not _matches_abi(extension, module_api) or not _matches_abi(zend, zend_api):
         raise ValueError(f"Actual PHP ABI is not the requested NTS {ts_tag} build (got {extension} / {zend})")
     return {"module_api": module_api, "zend_extension_api": zend_api,
             "extension_build": extension, "zend_extension_build": zend, "zts": False, "debug": False}
