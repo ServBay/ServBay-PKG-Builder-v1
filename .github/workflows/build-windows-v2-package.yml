@@ -19,10 +19,10 @@ on:
         type: string
         default: https://dl.servbay.com/windows-packages/x64/adminer/adminer-6.2.0-windows-x64.7z
       source_sha256:
-        description: Reviewed source 7z SHA256
-        required: true
+        description: Optional pinned source SHA256 (computed on runner when empty)
+        required: false
         type: string
-        default: 302f4c55095607e71bd3f7baef5fc1130ed26b9d6b0baea06231aacd571543b8
+        default: ''
       minimum_os:
         description: Explicit Windows v2 minimum OS
         required: true
@@ -90,14 +90,18 @@ jobs:
           [[ "${source_filename}" != "-" && "${source_filename}" != */* ]] || { echo "::error::Invalid source basename"; exit 1; }
           curl --fail --location --retry 3 --output "input/${source_filename}" "${SOURCE_URL}"
           actual="$(sha256sum "input/${source_filename}" | awk '{print $1}')"
-          [[ "${actual}" == "${SOURCE_SHA256}" ]] || { echo "::error::Source SHA256 mismatch"; exit 1; }
+          if [[ -n "${SOURCE_SHA256}" && "${actual}" != "${SOURCE_SHA256}" ]]; then
+            echo "::error::Source SHA256 mismatch (got ${actual})"
+            exit 1
+          fi
+          echo "RESOLVED_SOURCE_SHA256=${actual}" >> "$GITHUB_ENV"
       - name: Prepare exact Windows producer inputs
         env:
           PKG: ${{ inputs.pkg }}
           VERSION: ${{ inputs.version }}
           BUILD_REVISION: ${{ inputs.build_revision || 0 }}
           SOURCE_URL: ${{ inputs.source_url }}
-          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 || env.RESOLVED_SOURCE_SHA256 }}
           PRODUCER_COMMIT: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}

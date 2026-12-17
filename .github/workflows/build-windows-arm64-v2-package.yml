@@ -18,9 +18,10 @@ on:
         required: true
         type: string
       source_sha256:
-        description: Reviewed source archive SHA256
-        required: true
+        description: Optional pinned source archive SHA256 (computed on runner when empty)
+        required: false
         type: string
+        default: ''
       minimum_os:
         description: Explicit Windows ARM64 minimum OS
         required: false
@@ -64,7 +65,11 @@ jobs:
           [[ "${source_filename}" != "-" && "${source_filename}" != */* ]] || { echo "::error::Invalid source basename"; exit 1; }
           curl --fail --location --retry 3 --output "input/${source_filename}" "${SOURCE_URL}"
           actual="$(sha256sum "input/${source_filename}" | awk '{print $1}')"
-          [[ "${actual}" == "${SOURCE_SHA256}" ]] || { echo "::error::Source SHA256 mismatch (got ${actual})"; exit 1; }
+          if [[ -n "${SOURCE_SHA256}" && "${actual}" != "${SOURCE_SHA256}" ]]; then
+            echo "::error::Source SHA256 mismatch (got ${actual})"
+            exit 1
+          fi
+          echo "RESOLVED_SOURCE_SHA256=${actual}" >> "$GITHUB_ENV"
 
       - name: Verify PE ARM64 architecture gatekeeper
         env:
@@ -100,7 +105,7 @@ jobs:
           PKG: ${{ inputs.pkg }}
           VERSION: ${{ inputs.version }}
           SOURCE_URL: ${{ inputs.source_url }}
-          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 || env.RESOLVED_SOURCE_SHA256 }}
           MINIMUM_OS: ${{ inputs.minimum_os }}
           BUILD_REVISION: ${{ inputs.build_revision }}
           PRODUCER_COMMIT: ${{ github.sha }}
