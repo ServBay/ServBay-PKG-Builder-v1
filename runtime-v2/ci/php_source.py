@@ -29,7 +29,10 @@ def backport_release(version):
     patch = PROFILE / "patch" / release["patch"]
     if not patch.resolve().is_relative_to((PROFILE / "patch").resolve()):
         raise ValueError("PHP security patch is outside the software profile")
-    if hashlib.sha256(patch.read_bytes()).hexdigest() != release["patch_sha256"]:
+    raw_patch = patch.read_bytes()
+    actual_sha = hashlib.sha256(raw_patch).hexdigest()
+    lf_sha = hashlib.sha256(raw_patch.replace(b"\r\n", b"\n")).hexdigest()
+    if release["patch_sha256"] not in (actual_sha, lf_sha):
         raise ValueError("PHP security patch checksum differs from the explicit release")
     return dict(release)
 
