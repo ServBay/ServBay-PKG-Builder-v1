@@ -232,7 +232,12 @@ GETPATH_PY
       local ssl11
       ssl11="$(prepare_ssl11_prefix)"
       (
-        export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include"
+        # Legacy CPython 2.7/3.5/3.6 hits GCC 12 make-install SIGSEGV (Error 139);
+        # use Rocky 8's native GCC 8.5 (/usr/bin/gcc) verified on Rocky 8 UTM.
+        if [[ "${series}" == "2.7" || "${series}" == "3.5" || "${series}" == "3.6" ]]; then
+          export CC=/usr/bin/gcc CXX=/usr/bin/g++
+        fi
+        export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include -DNCURSES_OPAQUE=0"
         export CFLAGS="-O2 -fPIC -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types ${CPPFLAGS}"
         export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
         export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
@@ -283,6 +288,11 @@ build_ruby() {
     make install
   )
   cd "${SRC_DIR}"
+  # Ruby 2.4-3.2 ext/readline/readline.c falls back to removed Readline < 8.2 symbol
+  # username_completion_function when extconf.rb links -lreadline without -ltinfow.
+  if [[ -f ext/readline/readline.c ]]; then
+    sed -i 's/\busername_completion_function\b/rl_username_completion_function/g; s/\bfilename_completion_function\b/rl_filename_completion_function/g; s/\bcompletion_matches\b/rl_completion_matches/g' ext/readline/readline.c
+  fi
   case "${series}" in
     2.4|2.5|2.6|2.7|3.0)
       if [[ "${series}" =~ ^(2\.[4-6])$ ]] && [[ -f ext/fiddle/closure.c ]]; then
@@ -296,7 +306,7 @@ build_ruby() {
         export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
         export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
         export LD_LIBRARY_PATH="${ssl11}/lib:${COMMON}/lib"
-        ./configure \
+        LIBS="-ltinfow ${LIBS:-}" ./configure \
           --prefix="${DEST}" \
           --enable-shared \
           --enable-load-relative \
@@ -311,7 +321,7 @@ build_ruby() {
       )
       ;;
     *)
-      ./configure \
+      LIBS="-ltinfow ${LIBS:-}" ./configure \
         --prefix="${DEST}" \
         --enable-shared \
         --enable-load-relative \
@@ -607,6 +617,8 @@ build_caddy() {
 }
 
 build_mysql() {
+  local series
+  series="$(echo "${VERSION}" | awk -F. '{print $1"."$2}')"
   (
     unset CPPFLAGS LDFLAGS LD_LIBRARY_PATH
     export CFLAGS="-O2 -fPIC"
@@ -619,22 +631,64 @@ build_mysql() {
     for h in "${COMMON}"/include/*curses*.h "${COMMON}"/include/term*.h "${COMMON}"/include/unctrl.h              "${COMMON}"/include/eti.h "${COMMON}"/include/form.h "${COMMON}"/include/menu.h              "${COMMON}"/include/panel.h "${COMMON}"/include/ncursesw; do
       [[ -e "${h}" ]] && ln -s "${h}" "${curses_inc}/$(basename "${h}")"
     done
+    local extra_cmake=()
+    local ssl_root="${OPENSSL_PREFIX}"
+    local bundle_ssl11=0
+    case "${series}" in
+      5.7)
+        # UTM Rocky 8 verified: GCC 8.5 + Boost 1.59.0 + isolated OpenSSL 1.1.1k
+        export CC=/usr/bin/gcc CXX=/usr/bin/g++
+        ssl_root="$(prepare_ssl11_prefix)"
+        bundle_ssl11=1
+        local bdir="${SRC_DIR}/_boost"
+        mkdir -p "${bdir}"
+        curl -fsSL "https://archives.boost.io/release/1.59.0/source/boost_1_59_0.tar.gz" | tar -xz -C "${bdir}"
+        extra_cmake+=(
+          "-DWITH_BOOST=${bdir}/boost_1_59_0"
+          "-DWITH_ZLIB=bundled"
+          "-DWITH_LZ4=bundled"
+        )
+        ;;
+      8.0|8.1|8.2)
+        local bdir="${SRC_DIR}/_boost"
+        mkdir -p "${bdir}"
+        curl -fsSL "https://archives.boost.io/release/1.77.0/source/boost_1_77_0.tar.gz" | tar -xz -C "${bdir}"
+        extra_cmake+=(
+          "-DWITH_BOOST=${bdir}/boost_1_77_0"
+          "-DWITH_ZLIB=bundled"
+          "-DWITH_ZSTD=bundled"
+          "-DWITH_LZ4=bundled"
+          "-DWITH_ICU=bundled"
+          "-DWITH_PROTOBUF=bundled"
+        )
+        ;;
+      *)
+        extra_cmake+=(
+          "-DWITH_ZLIB=bundled"
+          "-DWITH_ZSTD=bundled"
+          "-DWITH_LZ4=bundled"
+          "-DWITH_ICU=bundled"
+          "-DWITH_PROTOBUF=bundled"
+        )
+        ;;
+    esac
     cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="${DEST}" \
-      -DCMAKE_PREFIX_PATH="${OPENSSL_PREFIX}" \
-      -DWITH_SSL="${OPENSSL_PREFIX}" \
-      -DWITH_ZLIB=bundled \
-      -DWITH_ZSTD=bundled \
-      -DWITH_LZ4=bundled \
-      -DWITH_ICU=bundled \
-      -DWITH_PROTOBUF=bundled \
+      -DCMAKE_PREFIX_PATH="${ssl_root}" \
+      -DWITH_SSL="${ssl_root}" \
+      "${extra_cmake[@]}" \
       -DCURSES_LIBRARY="${COMMON}/lib/libtinfow.so" \
       -DCURSES_INCLUDE_PATH="${curses_inc}" \
       -DWITH_UNIT_TESTS=OFF \
       -DINSTALL_MYSQLTESTDIR=""
     cmake --build "${SRC_DIR}/_build" -j"${JOBS}"
     cmake --install "${SRC_DIR}/_build"
+    if [[ "${bundle_ssl11}" == "1" ]]; then
+      mkdir -p "${DEST}/lib"
+      cp -L "${ssl_root}/lib/libssl.so.1.1" "${ssl_root}/lib/libcrypto.so.1.1" "${DEST}/lib/"
+      chmod 0755 "${DEST}/lib/libssl.so.1.1" "${DEST}/lib/libcrypto.so.1.1"
+    fi
   )
 }
 

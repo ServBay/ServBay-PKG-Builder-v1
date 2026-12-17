@@ -262,7 +262,7 @@ jobs:
               set -euo pipefail
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
-              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build \
+              dnf -y install gcc gcc-c++ gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build \
                 autoconf automake libtool pkgconfig bison flex re2c perl rpcgen libtirpc-devel openssl-devel git patch unzip zip curl \
                 python3.11 python3.11-pip patchelf binutils diffutils which >/dev/null
               source /opt/rh/gcc-toolset-12/enable
