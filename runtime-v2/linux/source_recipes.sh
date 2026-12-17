@@ -483,12 +483,14 @@ FT_SHIM
       cp -f /usr/share/automake-*/config.sub config.sub || true
       (
         export CC=/usr/bin/gcc CXX=/usr/bin/g++
-        export PATH="${ft_shim}/bin:${COMMON}/bin:${PATH}"
+        export PATH="${prep_dir}/tmp/php-tools:${ft_shim}/bin:${COMMON}/bin:${PATH}"
+        export FREETYPE2_CONFIG="${prep_dir}/tmp/php-tools/freetype-config"
         export PKG_CONFIG_PATH="${COMMON}/lib/pkgconfig"
         export CPPFLAGS="-I${ssl11}/include -I${COMMON}/include"
         export CFLAGS="-O2 -fPIC -fgnu89-inline -DTRUE=1 -DFALSE=0 -include stdbool.h ${CPPFLAGS}"
         export CXXFLAGS="-O2 -fPIC -std=c++17 -DU_USING_ICU_NAMESPACE=1 -DTRUE=1 -DFALSE=0 ${CPPFLAGS}"
         export LDFLAGS="-L${ssl11}/lib -L${COMMON}/lib -Wl,-rpath-link,${ssl11}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,--enable-new-dtags"
+        export LIBS="-ltinfow -lm -lpthread"
         export LD_LIBRARY_PATH="${ssl11}/lib:${COMMON}/lib"
         if [[ "${series}" == "5.6" ]]; then
           sed -i 's/bison_version_exclude="3.0"/bison_version_exclude=""/g; s/php_bison_version_exclude="3.0"/php_bison_version_exclude=""/g' Zend/acinclude.m4 || true
@@ -794,7 +796,7 @@ while i < len(lines):
     i += 1
 p.write_text("".join(out), errors="surrogateescape")
 MY51_CFG
-        ./configure --prefix="${DEST}" \
+        ./configure --prefix="${DEST}" --libexecdir="${DEST}/bin" \
           --with-extra-charsets=all --with-zlib-dir=bundled --with-pthread \
           --with-charset=utf8 --with-collation=utf8_general_ci --enable-local-infile \
           --with-ssl=bundled --without-embedded-server --without-debug \
@@ -806,7 +808,8 @@ MY51_CFG
       5.5)
         # UTM Rocky 8 verified: GCC 8.5 + aarch64 va_list patch + bundled SSL/zlib
         export CC=/usr/bin/gcc CXX=/usr/bin/g++
-        export CXXFLAGS="-O2 -fPIC -std=gnu++98"
+        export CFLAGS="-O2 -fPIC -I${curses_inc}"
+        export CXXFLAGS="-O2 -fPIC -std=gnu++98 -I${curses_inc}"
         if [[ -f "${SRC_DIR}/sql-common/client_plugin.c" ]]; then
           python3 - "${SRC_DIR}/sql-common/client_plugin.c" <<'MY55_VA'
 import sys
@@ -834,7 +837,8 @@ MY55_VA
       5.6)
         # UTM Rocky 8 verified: GCC 8.5 + isolated OpenSSL 1.1.1k + bundled zlib
         export CC=/usr/bin/gcc CXX=/usr/bin/g++
-        export CXXFLAGS="-O2 -fPIC -std=gnu++98"
+        export CFLAGS="-O2 -fPIC -I${curses_inc}"
+        export CXXFLAGS="-O2 -fPIC -std=gnu++98 -I${curses_inc}"
         ssl_root="$(prepare_ssl11_prefix)"
         bundle_ssl11=1
         extra_cmake+=( "-DWITH_ZLIB=bundled" )
