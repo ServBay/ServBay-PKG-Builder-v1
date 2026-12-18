@@ -45,6 +45,11 @@ on:
         description: 'Optional git ref to checkout'
         required: false
         default: ''
+      dry_run:
+        description: 'Dry-run build only: skip build-state reservation & result persistence (uploads artifacts only)'
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       runtime_version:
@@ -118,6 +123,7 @@ jobs:
           ARCH: ${{ inputs.arch }}
           REVISION: ${{ inputs.build_revision }}
           SCOPE_RESERVATIONS: ${{ inputs.scope_reservations }}
+          DRY_RUN: ${{ inputs.dry_run }}
           GH_TOKEN: ${{ github.token }}
           HOST_REQUEST: ${{ inputs.host_request }}
         run: |
@@ -836,7 +842,7 @@ jobs:
 
   collect-macos-v2:
     needs: [plan, build, module-plan, module-build, finalize-modules, finalize-core]
-    if: ${{ always() && inputs.runtime_version == 'v2' && github.workflow == 'build-macos' && needs.plan.result == 'success' }}
+    if: ${{ always() && inputs.runtime_version == 'v2' && !inputs.dry_run && github.workflow == 'build-macos' && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

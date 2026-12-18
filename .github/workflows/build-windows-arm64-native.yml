@@ -866,45 +866,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ARM64 initdb.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "nginx") {
-            # Verified 2 minimal patches for Nginx ARM64 + PCRE2 10.45 + zlib 1.3.1 + OpenSSL 3.5.0
-            $deps = Join-Path $PWD "work\nginx-deps"
-            New-Item -ItemType Directory -Force -Path $deps\pcre2, $deps\zlib, $deps\openssl | Out-Null
-            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/pcre2-10.45.tar.gz" -OutFile "$deps\pcre2.tar.gz"
-            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -OutFile "$deps\zlib.tar.gz"
-            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/openssl/openssl/releases/download/openssl-3.5.0/openssl-3.5.0.tar.gz" -OutFile "$deps\openssl.tar.gz"
-            & tar.exe -xzf "$deps\pcre2.tar.gz" -C "$deps\pcre2" --strip-components=1
-            & tar.exe -xzf "$deps\zlib.tar.gz" -C "$deps\zlib" --strip-components=1
-            & tar.exe -xzf "$deps\openssl.tar.gz" -C "$deps\openssl" --strip-components=1
-            python -c @"
-          from pathlib import Path
-          src = Path(r'$src')
-          msvc = src / 'auto/cc/msvc'
-          if msvc.is_file():
-              t = msvc.read_text(encoding='utf-8')
-              if 'ARM64' not in t and 'x64' in t:
-                  t = t.replace('amd64|x64)', 'amd64|x64|ARM64|arm64)')
-                  msvc.write_text(t, encoding='utf-8')
-          ssl_conf = src / 'auto/lib/openssl/conf'
-          if ssl_conf.is_file():
-              t = ssl_conf.read_text(encoding='utf-8')
-              if 'VC-WIN64-ARM' not in t and 'VC-WIN64A' in t:
-                  t = t.replace('VC-WIN64A', 'VC-WIN64-ARM')
-                  ssl_conf.write_text(t, encoding='utf-8')
-          "@
-            $bash = (Get-Command bash.exe -ErrorAction Stop).Source
-            $cfg = if (Test-Path (Join-Path $src "auto\configure")) { "auto/configure" } else { "./configure" }
-            $cmd = @"
-            call "$env:VCVARSALL" arm64
-            cd /d "$src"
-            "$bash" -c "$cfg --with-cc=cl --with-pcre=../nginx-deps/pcre2 --with-zlib=../nginx-deps/zlib --with-openssl=../nginx-deps/openssl --with-openssl-opt='no-asm no-tests' --with-http_ssl_module --with-http_v2_module --with-http_addition_module --with-http_auth_request_module --with-http_dav_module --with-http_flv_module --with-http_gunzip_module --with-http_gzip_static_module --with-http_mp4_module --with-http_random_index_module --with-http_realip_module --with-http_secure_link_module --with-http_slice_module --with-http_stub_status_module --with-http_sub_module --with-mail --with-mail_ssl_module --with-stream --with-stream_realip_module --with-stream_ssl_module --with-stream_ssl_preread_module"
-            if errorlevel 1 exit /b 1
-            nmake
-          "@
-            Set-Content -Path "work\run.cmd" -Value $cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
-            if ($LASTEXITCODE -ne 0) { throw "Nginx ARM64 build failed" }
-            New-Item -ItemType Directory -Force -Path "$inst\conf" | Out-Null
-            Copy-Item (Join-Path $src "objs\nginx.exe") "$inst\nginx.exe" -Force
-            Copy-Item (Join-Path $src "conf\*") "$inst\conf\" -Recurse -Force
+            # Native Windows ARM64 Nginx + OWASP libModSecurity v3 + ModSecurity-nginx (static module)
+            & pwsh -NoProfile -ExecutionPolicy Bypass -File "runtime-windows/build_nginx_waf.ps1" `
+              -TargetArch arm64 `
+              -NginxSrcDir $src `
+              -WorkDir (Join-Path $PWD "work") `
+              -InstallDir $inst `
+              -VcvarsAll $env:VCVARSALL
+            if ($LASTEXITCODE -ne 0) { throw "Nginx ARM64 WAF build failed" }
           }
           elseif ($env:PKG_NAME -eq "cloudflared" -or $env:PKG_NAME -eq "minio") {
             # Pure Go native Windows ARM64 build (CGO_ENABLED=0, PE 0xAA64)

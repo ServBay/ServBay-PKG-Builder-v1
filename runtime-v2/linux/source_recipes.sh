@@ -118,49 +118,172 @@ print(f"Stripped & rewrote DT_RUNPATH on {count} ELF binaries under {scan_root}"
 PY
 }
 
+# Pinned WAF dependency versions & SHA256 checksums (verified against upstream releases)
+WAF_YAJL_VERSION="2.1.0"
+WAF_YAJL_URL="https://github.com/lloyd/yajl/archive/refs/tags/${WAF_YAJL_VERSION}.tar.gz"
+WAF_YAJL_SHA256="3fb73364a5a30efe615046d07e6db9d09fd2b41c763c5f7d3bfb121cd5c5ac5a"
+
+WAF_MODSEC_V3_VERSION="3.0.18"
+WAF_MODSEC_V3_URL="https://github.com/owasp-modsecurity/ModSecurity/releases/download/v${WAF_MODSEC_V3_VERSION}/modsecurity-v${WAF_MODSEC_V3_VERSION}.tar.gz"
+WAF_MODSEC_V3_SHA256="971e764a456c5b8da431026cfc7bd879d972e25d446e199920722433bdf3f920"
+
+WAF_MODSEC_NGINX_VERSION="1.0.5"
+WAF_MODSEC_NGINX_URL="https://github.com/owasp-modsecurity/ModSecurity-nginx/releases/download/v${WAF_MODSEC_NGINX_VERSION}/ModSecurity-nginx-v${WAF_MODSEC_NGINX_VERSION}.tar.gz"
+WAF_MODSEC_NGINX_SHA256="eb603f1e30c54121ce8eeb26c2d398e4d94f020a0a19cfbe77434fa95e22dd23"
+
+WAF_MODSEC_V2_VERSION="2.9.16"
+WAF_MODSEC_V2_URL="https://github.com/owasp-modsecurity/ModSecurity/releases/download/v${WAF_MODSEC_V2_VERSION}/modsecurity-v${WAF_MODSEC_V2_VERSION}.tar.gz"
+WAF_MODSEC_V2_SHA256="e0b798bbbeaf301dc1731e584cafb74305995eb5e161214a8837681c3a7ea698"
+
+fetch_verified_tarball() {
+  local url="$1"
+  local sha256="$2"
+  local out="$3"
+  curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${out}"
+  echo "${sha256}  ${out}" | sha256sum -c -
+}
+
+# Build static -fPIC libyajl.a + pkg-config metadata so ModSecurity v3/v2
+# get full JSON body parsing with zero extra runtime .so dependencies.
+build_static_yajl() {
+  local prefix="$1"
+  local work
+  work="$(mktemp -d /tmp/servbay-yajl-XXXXXX)"
+  (
+    cd "${work}"
+    fetch_verified_tarball "${WAF_YAJL_URL}" "${WAF_YAJL_SHA256}" "yajl.tar.gz"
+    tar -xzf "yajl.tar.gz"
+    cd "yajl-${WAF_YAJL_VERSION}"
+    mkdir -p "${prefix}/include/yajl" "${prefix}/lib/pkgconfig"
+    cp src/api/*.h "${prefix}/include/yajl/"
+    sed -e 's/\${YAJL_MAJOR}/2/g; s/\${YAJL_MINOR}/1/g; s/\${YAJL_MICRO}/0/g' \
+      src/api/yajl_version.h.cmake > "${prefix}/include/yajl/yajl_version.h"
+    "${CC:-gcc}" -O2 -fPIC -I"${prefix}/include" -Isrc -c src/*.c
+    ar rcs "${prefix}/lib/libyajl.a" ./*.o
+    cat > "${prefix}/lib/pkgconfig/yajl.pc" <<EOF
+prefix=${prefix}
+exec_prefix=\${prefix}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: yajl
+Description: Yet Another JSON Library
+Version: ${WAF_YAJL_VERSION}
+Libs: -L\${libdir} -lyajl
+Cflags: -I\${includedir}
+EOF
+  )
+  rm -rf "${work}"
+}
+
+# Build OWASP libmodsecurity v3 shared library linking ServBay common pcre2/libxml2/curl + static yajl.
+build_libmodsecurity() {
+  local prefix="$1"
+  local yajl_prefix="/tmp/servbay-waf-yajl"
+  rm -rf "${yajl_prefix}"
+  build_static_yajl "${yajl_prefix}"
+
+  local work
+  work="$(mktemp -d /tmp/servbay-libmodsec-XXXXXX)"
+  (
+    cd "${work}"
+    fetch_verified_tarball "${WAF_MODSEC_V3_URL}" "${WAF_MODSEC_V3_SHA256}" "modsecurity-v3.tar.gz"
+    tar -xzf "modsecurity-v3.tar.gz"
+    cd "modsecurity-v${WAF_MODSEC_V3_VERSION}"
+    local pc_path="${yajl_prefix}/lib/pkgconfig:${COMMON}/lib/pkgconfig:${OPENSSL_PREFIX}/lib/pkgconfig"
+    env \
+      PKG_CONFIG_LIBDIR="${pc_path}" \
+      PKG_CONFIG_PATH="${pc_path}" \
+      CPPFLAGS="-I${yajl_prefix}/include ${CPPFLAGS}" \
+      LDFLAGS="-L${yajl_prefix}/lib ${LDFLAGS}" \
+      ./configure \
+        --prefix="${prefix}" \
+        --enable-shared \
+        --disable-static \
+        --disable-examples \
+        --disable-doxygen-doc \
+        --disable-parser-generation \
+        --without-geoip \
+        --without-maxmind \
+        --without-lmdb \
+        --without-ssdeep \
+        --without-lua \
+        --without-pcre \
+        --with-yajl="${yajl_prefix}" \
+        --with-pcre2="${COMMON}" \
+        --with-libxml="${COMMON}" \
+        --with-curl="${COMMON}"
+    make -C others -j"${JOBS}"
+    make -C src -j"${JOBS}"
+    make -C src install
+    rm -f "${prefix}"/lib/*.la
+  )
+  rm -rf "${work}" "${yajl_prefix}"
+}
+
 build_nginx() {
+  local modsec_prefix="/tmp/servbay-libmodsecurity"
+  local modsec_nginx_work="/tmp/servbay-modsec-nginx"
+  rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
+  echo "==> Building libmodsecurity v${WAF_MODSEC_V3_VERSION} for Nginx WAF..."
+  build_libmodsecurity "${modsec_prefix}"
+
+  mkdir -p "${modsec_nginx_work}"
+  (
+    cd "${modsec_nginx_work}"
+    fetch_verified_tarball "${WAF_MODSEC_NGINX_URL}" "${WAF_MODSEC_NGINX_SHA256}" "modsec-nginx.tar.gz"
+    tar -xzf "modsec-nginx.tar.gz"
+  )
+  local modsec_nginx_dir="${modsec_nginx_work}/ModSecurity-nginx-v${WAF_MODSEC_NGINX_VERSION}"
+
   cd "${SRC_DIR}"
-  ./configure \
-    --prefix="${DEST}" \
-    --conf-path="${SERVBAY_ROOT}/etc/nginx/nginx.conf" \
-    --pid-path="${SERVBAY_ROOT}/tmp/pids/nginx.pid" \
-    --lock-path="${SERVBAY_ROOT}/tmp/nginx.lock" \
-    --http-log-path="${SERVBAY_ROOT}/log/nginx/access.log" \
-    --error-log-path="${SERVBAY_ROOT}/log/nginx/error.log" \
-    --http-client-body-temp-path="${SERVBAY_ROOT}/tmp/nginx/client_body_temp" \
-    --http-proxy-temp-path="${SERVBAY_ROOT}/tmp/nginx/proxy_temp" \
-    --http-fastcgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/fastcgi_temp" \
-    --http-uwsgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/uwsgi_temp" \
-    --http-scgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/scgi_temp" \
-    --with-compat \
-    --with-http_addition_module \
-    --with-http_auth_request_module \
-    --with-http_dav_module \
-    --with-http_degradation_module \
-    --with-http_flv_module \
-    --with-http_gunzip_module \
-    --with-http_gzip_static_module \
-    --with-http_mp4_module \
-    --with-http_random_index_module \
-    --with-http_realip_module \
-    --with-http_secure_link_module \
-    --with-http_slice_module \
-    --with-http_ssl_module \
-    --with-http_stub_status_module \
-    --with-http_sub_module \
-    --with-http_v2_module \
-    --with-http_v3_module \
-    --with-mail \
-    --with-mail_ssl_module \
-    --with-pcre \
-    --with-pcre-jit \
-    --with-stream \
-    --with-stream_realip_module \
-    --with-stream_ssl_module \
-    --with-stream_ssl_preread_module \
-    --with-threads \
-    --with-cc-opt="${CFLAGS}" \
-    --with-ld-opt="${LDFLAGS}"
+  env \
+    MODSECURITY_INC="${modsec_prefix}/include" \
+    MODSECURITY_LIB="${modsec_prefix}/lib" \
+    NGX_IGNORE_RPATH=YES \
+    LD_LIBRARY_PATH="${modsec_prefix}/lib:${LD_LIBRARY_PATH}" \
+    ./configure \
+      --prefix="${DEST}" \
+      --conf-path="${SERVBAY_ROOT}/etc/nginx/nginx.conf" \
+      --pid-path="${SERVBAY_ROOT}/tmp/pids/nginx.pid" \
+      --lock-path="${SERVBAY_ROOT}/tmp/nginx.lock" \
+      --http-log-path="${SERVBAY_ROOT}/log/nginx/access.log" \
+      --error-log-path="${SERVBAY_ROOT}/log/nginx/error.log" \
+      --http-client-body-temp-path="${SERVBAY_ROOT}/tmp/nginx/client_body_temp" \
+      --http-proxy-temp-path="${SERVBAY_ROOT}/tmp/nginx/proxy_temp" \
+      --http-fastcgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/fastcgi_temp" \
+      --http-uwsgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/uwsgi_temp" \
+      --http-scgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/scgi_temp" \
+      --with-compat \
+      --with-http_addition_module \
+      --with-http_auth_request_module \
+      --with-http_dav_module \
+      --with-http_degradation_module \
+      --with-http_flv_module \
+      --with-http_gunzip_module \
+      --with-http_gzip_static_module \
+      --with-http_mp4_module \
+      --with-http_random_index_module \
+      --with-http_realip_module \
+      --with-http_secure_link_module \
+      --with-http_slice_module \
+      --with-http_ssl_module \
+      --with-http_stub_status_module \
+      --with-http_sub_module \
+      --with-http_v2_module \
+      --with-http_v3_module \
+      --with-mail \
+      --with-mail_ssl_module \
+      --with-pcre \
+      --with-pcre-jit \
+      --with-stream \
+      --with-stream_realip_module \
+      --with-stream_ssl_module \
+      --with-stream_ssl_preread_module \
+      --with-threads \
+      --add-dynamic-module="${modsec_nginx_dir}" \
+      --with-cc-opt="${CFLAGS}" \
+      --with-ld-opt="${LDFLAGS} -Wl,-rpath-link,${modsec_prefix}/lib"
   make -j"${JOBS}"
   # /opt/servbay is mounted :ro in CI containers; install via DESTDIR so nginx's
   # compiled-in /opt/servbay/{etc,log,tmp} paths stay intact without writing to :ro mount.
@@ -172,7 +295,12 @@ build_nginx() {
     mkdir -p "${DEST}/conf"
     cp -a "${ng_stage}${SERVBAY_ROOT}/etc/nginx/." "${DEST}/conf/"
   fi
-  rm -rf "${ng_stage}"
+  mkdir -p "${DEST}/modules" "${DEST}/lib"
+  install -m 0755 objs/ngx_http_modsecurity_module.so "${DEST}/modules/ngx_http_modsecurity_module.so"
+  cp -a "${modsec_prefix}"/lib/libmodsecurity.so* "${DEST}/lib/"
+  rm -rf "${ng_stage}" "${modsec_prefix}" "${modsec_nginx_work}"
+  test -f "${DEST}/modules/ngx_http_modsecurity_module.so"
+  test -e "${DEST}/lib/libmodsecurity.so.3"
 }
 
 build_redis() {
@@ -459,6 +587,18 @@ build_apache() {
     --with-curl="${COMMON}" \
     --with-jansson="${COMMON}" \
     --with-libxml2="${COMMON}"
+  # APR in ServBay Linux Runtime v2 was built static-only, so its bundled
+  # build-1/libtool has build_libtool_libs=no, which silently turns every
+  # --enable-mods-shared=all module into a .a archive instead of a loadable .so.
+  # Override SH_LIBTOOL/LIBTOOL with a patched copy that builds shared DSOs.
+  local ap_libtool="/tmp/servbay-apache-libtool"
+  sed -e 's/^build_libtool_libs=no/build_libtool_libs=yes/' \
+      -e 's/^build_old_libs=yes/build_old_libs=no/' \
+      "${COMMON}/build-1/libtool" > "${ap_libtool}"
+  chmod 0755 "${ap_libtool}"
+  sed -i -e "s|^LIBTOOL =.*|LIBTOOL = ${ap_libtool} --silent|" \
+         -e "s|^SH_LIBTOOL =.*|SH_LIBTOOL = ${ap_libtool}|" \
+         build/config_vars.mk
   make -j"${JOBS}"
   local ap_stage="/tmp/servbay-apache-install"
   rm -rf "${ap_stage}"
@@ -468,7 +608,50 @@ build_apache() {
     mkdir -p "${DEST}/conf"
     cp -a "${ap_stage}${SERVBAY_ROOT}/etc/apache/." "${DEST}/conf/"
   fi
-  rm -rf "${ap_stage}"
+  rm -rf "${ap_stage}" "${ap_libtool}"
+  test -f "${DEST}/modules/mod_mpm_event.so"
+  test -f "${DEST}/modules/mod_unique_id.so"
+
+  # Build OWASP ModSecurity v2 (mod_security2.so) against the staged Apache apxs.
+  # Do NOT invoke `apxs -i` because sysconfdir (/opt/servbay/etc/apache) is read-only.
+  echo "==> Building ModSecurity v${WAF_MODSEC_V2_VERSION} (mod_security2.so) for Apache WAF..."
+  local yajl_prefix="/tmp/servbay-apache-yajl"
+  rm -rf "${yajl_prefix}"
+  build_static_yajl "${yajl_prefix}"
+
+  local modsec2_work
+  modsec2_work="$(mktemp -d /tmp/servbay-modsec2-XXXXXX)"
+  (
+    cd "${modsec2_work}"
+    fetch_verified_tarball "${WAF_MODSEC_V2_URL}" "${WAF_MODSEC_V2_SHA256}" "modsecurity-v2.tar.gz"
+    tar -xzf "modsecurity-v2.tar.gz"
+    cd "modsecurity-v${WAF_MODSEC_V2_VERSION}"
+    local pc_path="${yajl_prefix}/lib/pkgconfig:${COMMON}/lib/pkgconfig:${OPENSSL_PREFIX}/lib/pkgconfig"
+    env \
+      PKG_CONFIG_LIBDIR="${pc_path}" \
+      PKG_CONFIG_PATH="${pc_path}" \
+      CPPFLAGS="-I${yajl_prefix}/include ${CPPFLAGS}" \
+      LDFLAGS="-L${yajl_prefix}/lib ${LDFLAGS}" \
+      ./configure \
+        --with-apxs="${DEST}/bin/apxs" \
+        --with-apr="${COMMON}/bin/apr-1-config" \
+        --with-apu="${COMMON}/bin/apu-1-config" \
+        --without-pcre \
+        --with-pcre2="${COMMON}/bin/pcre2-config" \
+        --with-libxml="${COMMON}" \
+        --with-curl="${COMMON}/bin/curl-config" \
+        --with-yajl="${yajl_prefix}" \
+        --without-lua \
+        --without-ssdeep \
+        --disable-mlogc
+    make -j"${JOBS}"
+    local libexec_dir
+    libexec_dir="$("${DEST}/bin/apxs" -q LIBEXECDIR)"
+    mkdir -p "${libexec_dir}"
+    install -m 0755 apache2/.libs/mod_security2.so "${libexec_dir}/mod_security2.so"
+  )
+  rm -rf "${modsec2_work}" "${yajl_prefix}"
+  test -f "$("${DEST}/bin/apxs" -q LIBEXECDIR)/mod_security2.so"
 }
 
 build_postgresql() {

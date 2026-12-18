@@ -90,41 +90,56 @@ if python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('.')[:3]); 
   SECURITY_PLUGIN="github.com/greenpau/caddy-security@v1.1.43"
 fi
 
-echo "==> Building Caddy v${VERSION} (${GOOS_VAL}/${GOARCH_VAL}) with full ServBay plugin set..."
-CGO_ENABLED=0 GOOS="${GOOS_VAL}" GOARCH="${GOARCH_VAL}" xcaddy build "v${VERSION}" \
-  --output "${OUTPUT}" \
-  --with github.com/caddy-dns/cloudflare \
-  --with github.com/caddy-dns/dnspod \
-  --replace github.com/libdns/dnspod=github.com/naizhao/caddy-dnspod@c534e5a8a624 \
-  --with github.com/caddy-dns/route53 \
-  --with github.com/caddy-dns/godaddy \
-  --with github.com/caddy-dns/googleclouddns \
-  --with "${AZURE_PLUGIN}" \
-  --with github.com/caddy-dns/alidns \
-  --with github.com/caddy-dns/tencentcloud \
-  --with github.com/caddy-dns/he \
-  --with github.com/caddy-dns/duckdns \
-  --with github.com/caddy-dns/digitalocean \
-  --with github.com/caddy-dns/namecheap \
-  --with github.com/caddy-dns/hetzner \
-  --with github.com/caddy-dns/porkbun \
-  --with github.com/caddy-dns/ovh \
-  --with github.com/caddy-dns/gandi \
-  --with github.com/caddy-dns/powerdns \
-  --with github.com/caddy-dns/netlify \
-  --with github.com/caddy-dns/linode \
-  --with github.com/caddy-dns/vultr \
-  --with github.com/caddy-dns/easydns \
-  --with github.com/caddy-dns/dnsimple \
-  --with github.com/caddy-dns/cloudns \
-  --with github.com/ueffel/caddy-brotli \
-  --with github.com/caddyserver/transform-encoder \
-  --with github.com/caddyserver/replace-response \
-  --with github.com/mholt/caddy-webdav \
-  --with "${SECURITY_PLUGIN}" \
-  --with github.com/mholt/caddy-dynamicdns \
-  --with github.com/caddyserver/nginx-adapter \
-  --with github.com/caddy-dns/namesilo
+CORAZA_PLUGIN="${CORAZA_PLUGIN:-github.com/corazawaf/coraza-caddy/v2@v2.7.0}"
+
+echo "==> Building Caddy v${VERSION} (${GOOS_VAL}/${GOARCH_VAL}) with full ServBay plugin set (including Coraza WAF)..."
+build_ok=0
+for attempt in 1 2 3; do
+  if CGO_ENABLED=0 GOOS="${GOOS_VAL}" GOARCH="${GOARCH_VAL}" xcaddy build "v${VERSION}" \
+    --output "${OUTPUT}" \
+    --with github.com/caddy-dns/cloudflare \
+    --with github.com/caddy-dns/dnspod \
+    --replace github.com/libdns/dnspod=github.com/naizhao/caddy-dnspod@c534e5a8a624 \
+    --with github.com/caddy-dns/route53 \
+    --with github.com/caddy-dns/godaddy \
+    --with github.com/caddy-dns/googleclouddns \
+    --with "${AZURE_PLUGIN}" \
+    --with github.com/caddy-dns/alidns \
+    --with github.com/caddy-dns/tencentcloud \
+    --with github.com/caddy-dns/he \
+    --with github.com/caddy-dns/duckdns \
+    --with github.com/caddy-dns/digitalocean \
+    --with github.com/caddy-dns/namecheap \
+    --with github.com/caddy-dns/hetzner \
+    --with github.com/caddy-dns/porkbun \
+    --with github.com/caddy-dns/ovh \
+    --with github.com/caddy-dns/gandi \
+    --with github.com/caddy-dns/powerdns \
+    --with github.com/caddy-dns/netlify \
+    --with github.com/caddy-dns/linode \
+    --with github.com/caddy-dns/vultr \
+    --with github.com/caddy-dns/easydns \
+    --with github.com/caddy-dns/dnsimple \
+    --with github.com/caddy-dns/cloudns \
+    --with github.com/ueffel/caddy-brotli \
+    --with github.com/caddyserver/transform-encoder \
+    --with github.com/caddyserver/replace-response \
+    --with github.com/mholt/caddy-webdav \
+    --with "${SECURITY_PLUGIN}" \
+    --with github.com/mholt/caddy-dynamicdns \
+    --with github.com/caddyserver/nginx-adapter \
+    --with github.com/caddy-dns/namesilo \
+    --with "${CORAZA_PLUGIN}"; then
+    build_ok=1
+    break
+  fi
+  echo "WARN: xcaddy build attempt ${attempt}/3 failed; retrying in 5s..." >&2
+  sleep 5
+done
+if [[ "${build_ok}" -ne 1 ]]; then
+  echo "ERROR: xcaddy build failed after 3 attempts" >&2
+  exit 1
+fi
 
 chmod 0755 "${OUTPUT}"
 
@@ -143,6 +158,7 @@ required_modules=(
   "github.com/caddy-dns/dnspod"
   "github.com/caddy-dns/tencentcloud"
   "github.com/caddy-dns/route53"
+  "github.com/corazawaf/coraza-caddy/v2"
 )
 for mod in "${required_modules[@]}"; do
   if ! grep -Fq "${mod}" <<< "${build_info}"; then
@@ -164,6 +180,7 @@ if [[ "${GOOS_VAL}" == "${host_os_lc}" && "${GOARCH_VAL}" == "${host_goarch}" ]]
     "caddy.logging.encoders.transform" \
     "http.handlers.replace_response" \
     "http.handlers.webdav" \
+    "http.handlers.waf" \
     "dns.providers.cloudflare" \
     "dns.providers.alidns" \
     "dns.providers.dnspod"; do
