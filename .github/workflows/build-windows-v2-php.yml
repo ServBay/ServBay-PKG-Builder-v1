@@ -29,6 +29,11 @@ on:
         required: false
         default: "40272362001"
         type: string
+      source_attempt:
+        description: Exact PHP-Windows-Portable workflow run attempt (default 1)
+        required: false
+        default: "1"
+        type: string
       producer_ref:
         description: Exact PHP-Windows-Portable producer commit SHA
         required: false
@@ -93,6 +98,7 @@ jobs:
           TARGET_ARCH: ${{ inputs.arch || 'x64' }}
           PHP_VERSION: ${{ inputs.version || '8.6.0RC4' }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id || '40272362001' }}
+          SOURCE_ATTEMPT: ${{ inputs.source_attempt || '1' }}
           PRODUCER_REF: ${{ inputs.producer_ref || '5f5af83f797ae89a7187ddca87492cf8064d68d7' }}
           COLLECTOR_REF: ${{ inputs.collector_ref || 'b614c80d50c417f22a92a78be2540c750c7559f8' }}
           TOOLSET: ${{ inputs.toolset || 'vs18' }}
@@ -119,6 +125,7 @@ jobs:
             --arch "$env:TARGET_ARCH" `
             --version "$env:PHP_VERSION" `
             --source-run-id "$env:SOURCE_RUN_ID" `
+            --source-attempt "$env:SOURCE_ATTEMPT" `
             --producer-commit "$env:PRODUCER_REF" `
             --collector-commit "$env:COLLECTOR_REF" `
             --toolset "$env:TOOLSET" `
