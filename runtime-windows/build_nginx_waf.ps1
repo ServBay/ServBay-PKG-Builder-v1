@@ -52,27 +52,12 @@ if ($TargetArch -eq "arm64") {
     $cmakeArch = "x64"
 }
 
-# Detect Visual Studio CMake generator from the exact VS installation owning $VcvarsAll
-$vsMajor = "17"
+# Locate Ninja bundled with Visual Studio if not already on PATH
 $vsInstallDir = Split-Path (Split-Path (Split-Path (Split-Path $VcvarsAll -Parent) -Parent) -Parent) -Parent
-$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-if (Test-Path $vswhere) {
-    $vsJson = (& $vswhere -products * -format json | ConvertFrom-Json)
-    $matched = $vsJson | Where-Object { $_.installationPath -and ([System.IO.Path]::GetFullPath($_.installationPath).TrimEnd('\') -ieq [System.IO.Path]::GetFullPath($vsInstallDir).TrimEnd('\')) } | Select-Object -First 1
-    if (-not $matched) {
-        $matched = $vsJson | Select-Object -First 1
-    }
-    if ($matched -and $matched.installationVersion -match '^(\d+)\.') {
-        $vsMajor = $Matches[1]
-    }
-}
-$cmakeGenerator = switch ($vsMajor) {
-    "18" { "Visual Studio 18 2026" }
-    "17" { "Visual Studio 17 2022" }
-    "16" { "Visual Studio 16 2019" }
-    default { "Visual Studio 17 2022" }
-}
-Write-Host "==> Building Windows/${TargetArch} Nginx + libModSecurity v${ModSecurityVersion} (CMake generator: ${cmakeGenerator}, -A ${cmakeArch})"
+$vsNinjaDir = Join-Path $vsInstallDir "Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
+$extraPathDirs = @()
+if (Test-Path (Join-Path $vsNinjaDir "ninja.exe")) { $extraPathDirs += $vsNinjaDir }
+Write-Host "==> Building Windows/${TargetArch} Nginx + libModSecurity v${ModSecurityVersion} (CMake 3.31.6 + Ninja, MSVC ${vcvarsArch})"
 
 # 1. Install Conan 2 for libModSecurity dependencies
 Write-Host "==> Ensuring Conan 2 is installed..."
@@ -113,34 +98,38 @@ if (-not (Test-Path (Join-Path $cmakeBinDir "cmake.exe"))) {
     Remove-Item -Recurse -Force $cmakeExtract, $cmakeZip -ErrorAction SilentlyContinue
 }
 
-# 3.5. Build libModSecurity.dll via Conan 2 + CMake
+# 3.5. Build libModSecurity.dll via Conan 2 + CMake 3.31.6 + Ninja (VS-version independent)
 $modsecWin32Dir = Join-Path $modsecDir "build\win32"
 $modsecBuildDir = Join-Path $modsecWin32Dir "build"
-$modsecReleaseDir = Join-Path $modsecBuildDir "Release"
+$ninjaPathPrefix = (@($cmakeBinDir) + $extraPathDirs) -join ";"
 
 $buildModsecCmd = @"
 @echo off
 call "$VcvarsAll" $vcvarsArch || exit /b 1
-set "PATH=$cmakeBinDir;%PATH%"
+set "PATH=$ninjaPathPrefix;%PATH%"
 cmake --version || exit /b 1
+ninja --version || exit /b 1
 conan --version || exit /b 1
 conan profile detect --force || exit /b 1
 cd /d "$modsecWin32Dir" || exit /b 1
-conan install . -s compiler.cppstd=17 --output-folder=build --build=missing --settings=build_type=Release --settings=arch=$conanArch || exit /b 1
+conan install . -s compiler.cppstd=17 -c tools.cmake.cmaketoolchain:generator=Ninja --output-folder=build --build=missing --settings=build_type=Release --settings=arch=$conanArch || exit /b 1
 cd /d "$modsecBuildDir" || exit /b 1
-cmake --fresh .. -G "$cmakeGenerator" -A $cmakeArch -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DUSE_ASAN=OFF || exit /b 1
-cmake --build . --config Release --target libModSecurity -- /m || exit /b 1
+cmake --fresh .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DUSE_ASAN=OFF || exit /b 1
+cmake --build . --target libModSecurity || exit /b 1
 "@
 $modsecCmdPath = Join-Path $WorkDir "build-libmodsecurity.cmd"
 Set-Content -Path $modsecCmdPath -Value $buildModsecCmd -Encoding ascii
 & cmd.exe /c $modsecCmdPath
 if ($LASTEXITCODE -ne 0) { throw "libModSecurity (${TargetArch}) build failed" }
 
+$modsecReleaseDir = @($modsecBuildDir, (Join-Path $modsecBuildDir "Release")) |
+    Where-Object { (Test-Path (Join-Path $_ "libModSecurity.dll")) -and (Test-Path (Join-Path $_ "libModSecurity.lib")) } |
+    Select-Object -First 1
+if (-not $modsecReleaseDir) {
+    throw "Expected libModSecurity.dll / libModSecurity.lib missing in $modsecBuildDir"
+}
 $libModsecDll = Join-Path $modsecReleaseDir "libModSecurity.dll"
 $libModsecLib = Join-Path $modsecReleaseDir "libModSecurity.lib"
-if (-not (Test-Path $libModsecDll) -or -not (Test-Path $libModsecLib)) {
-    throw "Expected libModSecurity.dll / libModSecurity.lib missing in $modsecReleaseDir"
-}
 
 # 4. Fetch Nginx static deps (PCRE2, zlib, OpenSSL)
 $depsDir = Join-Path $WorkDir "nginx-deps"

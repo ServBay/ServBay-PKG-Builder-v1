@@ -93,12 +93,13 @@ jobs:
           python-version: "3.13"
           architecture: ${{ matrix.py_arch }}
 
-      - name: Install build tools (cmake, strawberryperl, 7zip)
+      - name: Install build tools (cmake, ninja, strawberryperl, 7zip)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $toInstall = @()
           if (-not (Test-Path "C:\Program Files\CMake\bin\cmake.exe")) { $toInstall += "cmake" }
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { $toInstall += "ninja" }
           if (-not (Test-Path "C:\Strawberry\perl\bin\perl.exe")) { $toInstall += "strawberryperl" }
           if (-not (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $toInstall += "7zip" }
           if ($toInstall.Count -gt 0) {
