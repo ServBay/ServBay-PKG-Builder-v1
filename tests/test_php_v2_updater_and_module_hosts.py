@@ -90,6 +90,10 @@ class WindowsPhpV2UpdaterTests(unittest.TestCase):
         self.assertIn("3.3", self.updater.ACTIVE_SERIES["ruby"])
         self.assertNotIn("5.6", self.updater.ACTIVE_SERIES["php"])
         self.assertNotIn("13", self.updater.ACTIVE_SERIES["postgresql"])
+        self.assertIn("meilisearch", self.updater.LINUX_SOURCE_PACKAGES)
+        self.assertIn("minio", self.updater.LINUX_SOURCE_PACKAGES)
+        self.assertNotIn("meilisearch", self.updater.LINUX_PREBUILT_PACKAGES)
+        self.assertNotIn("minio", self.updater.LINUX_PREBUILT_PACKAGES)
 
     def test_select_v2_update_allows_openjdk_3_to_4_part_patch(self):
         import sys, types

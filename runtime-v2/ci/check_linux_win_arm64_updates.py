@@ -33,12 +33,12 @@ EXCLUDED_PACKAGES = {"dnsmasq", "ai-gateway", "disk-cleaner", "mcp", "typesense"
 # Linux v2 core packages split by build mode
 LINUX_PREBUILT_PACKAGES = {
     "adminer", "bun", "cloudflared", "composer", "deno", "dotnetsdk", "frp", "go",
-    "mailpit", "maven", "meilisearch", "minio", "mongodb", "mongosh", "mongotools",
+    "mailpit", "maven", "mongodb", "mongosh", "mongotools",
     "node", "ollama", "openjdk", "phpmyadmin", "rust",
 }
 LINUX_SOURCE_PACKAGES = {
     "caddy", "nginx", "apache", "redis", "memcached", "git", "python", "ruby",
-    "postgresql", "php", "mariadb", "mysql", "mono",
+    "postgresql", "php", "mariadb", "mysql", "mono", "meilisearch", "minio",
 }
 LINUX_CORE_PACKAGES = LINUX_PREBUILT_PACKAGES | LINUX_SOURCE_PACKAGES
 
