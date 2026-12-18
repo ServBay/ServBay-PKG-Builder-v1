@@ -2551,45 +2551,66 @@ build_caddy() {
         return 1
     fi
 
-    # 2. Build Caddy with a comprehensive list of plugins
-    log_message "INFO" "Building Caddy with custom plugins..."
+    # 2. Build Caddy with a comprehensive list of plugins (including Coraza WAF)
+    log_message "INFO" "Building Caddy with custom plugins (including Coraza WAF)..."
     # The xcaddy binary is located in $GOPATH/bin, which is in our PATH
-    # Using backslashes for readability
-    if ! xcaddy build "v${version}" \
-        --output "${prefix}/bin/caddy" \
-        --with github.com/caddy-dns/cloudflare \
-        --with github.com/caddy-dns/dnspod \
-        --replace github.com/libdns/dnspod=github.com/naizhao/caddy-dnspod@c534e5a8a624 \
-        --with github.com/caddy-dns/route53 \
-        --with github.com/caddy-dns/godaddy \
-        --with github.com/caddy-dns/googleclouddns \
-        --with github.com/caddy-dns/azure \
-        --with github.com/caddy-dns/alidns \
-        --with github.com/caddy-dns/tencentcloud \
-        --with github.com/caddy-dns/he \
-        --with github.com/caddy-dns/duckdns \
-        --with github.com/caddy-dns/digitalocean \
-        --with github.com/caddy-dns/namecheap \
-        --with github.com/caddy-dns/hetzner \
-        --with github.com/caddy-dns/porkbun \
-        --with github.com/caddy-dns/ovh \
-        --with github.com/caddy-dns/gandi \
-        --with github.com/caddy-dns/powerdns \
-        --with github.com/caddy-dns/netlify \
-        --with github.com/caddy-dns/linode \
-        --with github.com/caddy-dns/vultr \
-        --with github.com/caddy-dns/easydns \
-        --with github.com/caddy-dns/dnsimple \
-        --with github.com/caddy-dns/cloudns \
-        --with github.com/ueffel/caddy-brotli \
-        --with github.com/caddyserver/transform-encoder \
-        --with github.com/caddyserver/replace-response \
-        --with github.com/mholt/caddy-webdav \
-        --with github.com/greenpau/caddy-security \
-        --with github.com/mholt/caddy-dynamicdns \
-        --with github.com/caddyserver/nginx-adapter \
-        --with github.com/caddy-dns/namesilo; then
-        log_message "ERROR" "xcaddy build failed."
+    local coraza_plugin="${CORAZA_PLUGIN:-github.com/corazawaf/coraza-caddy/v2@v2.7.0}"
+    local xcaddy_ok=0
+    local xcaddy_attempt
+    for xcaddy_attempt in 1 2 3; do
+        if xcaddy build "v${version}" \
+            --output "${prefix}/bin/caddy" \
+            --with github.com/caddy-dns/cloudflare \
+            --with github.com/caddy-dns/dnspod \
+            --replace github.com/libdns/dnspod=github.com/naizhao/caddy-dnspod@c534e5a8a624 \
+            --with github.com/caddy-dns/route53 \
+            --with github.com/caddy-dns/godaddy \
+            --with github.com/caddy-dns/googleclouddns \
+            --with github.com/caddy-dns/azure \
+            --with github.com/caddy-dns/alidns \
+            --with github.com/caddy-dns/tencentcloud \
+            --with github.com/caddy-dns/he \
+            --with github.com/caddy-dns/duckdns \
+            --with github.com/caddy-dns/digitalocean \
+            --with github.com/caddy-dns/namecheap \
+            --with github.com/caddy-dns/hetzner \
+            --with github.com/caddy-dns/porkbun \
+            --with github.com/caddy-dns/ovh \
+            --with github.com/caddy-dns/gandi \
+            --with github.com/caddy-dns/powerdns \
+            --with github.com/caddy-dns/netlify \
+            --with github.com/caddy-dns/linode \
+            --with github.com/caddy-dns/vultr \
+            --with github.com/caddy-dns/easydns \
+            --with github.com/caddy-dns/dnsimple \
+            --with github.com/caddy-dns/cloudns \
+            --with github.com/ueffel/caddy-brotli \
+            --with github.com/caddyserver/transform-encoder \
+            --with github.com/caddyserver/replace-response \
+            --with github.com/mholt/caddy-webdav \
+            --with github.com/greenpau/caddy-security \
+            --with github.com/mholt/caddy-dynamicdns \
+            --with github.com/caddyserver/nginx-adapter \
+            --with github.com/caddy-dns/namesilo \
+            --with "${coraza_plugin}"; then
+            xcaddy_ok=1
+            break
+        fi
+        log_message "WARN" "xcaddy build attempt ${xcaddy_attempt}/3 failed; retrying in 5s..."
+        sleep 5
+    done
+    if [[ "$xcaddy_ok" -ne 1 ]]; then
+        log_message "ERROR" "xcaddy build failed after 3 attempts."
+        return 1
+    fi
+
+    # Verify Coraza WAF plugin is embedded and registered
+    if ! "$GO_BIN" version -m "${prefix}/bin/caddy" | grep -Fq "github.com/corazawaf/coraza-caddy/v2"; then
+        log_message "ERROR" "Built Caddy binary is missing github.com/corazawaf/coraza-caddy/v2."
+        return 1
+    fi
+    if ! "${prefix}/bin/caddy" list-modules | grep -Eq '^http\.handlers\.waf([[:space:]]|$)'; then
+        log_message "ERROR" "Built Caddy binary is missing http.handlers.waf module."
         return 1
     fi
 
@@ -2617,6 +2638,127 @@ build_caddy() {
     log_message "INFO" "Caddy build process completed successfully."
 }
 
+# Pinned WAF dependency versions & SHA256 checksums for Nginx (ModSecurity v3) and Apache (ModSecurity v2)
+WAF_YAJL_VERSION="2.1.0"
+WAF_YAJL_URL="https://github.com/lloyd/yajl/archive/refs/tags/${WAF_YAJL_VERSION}.tar.gz"
+WAF_YAJL_SHA256="3fb73364a5a30efe615046d07e6db9d09fd2b41c763c5f7d3bfb121cd5c5ac5a"
+
+WAF_MODSEC_V3_VERSION="3.0.18"
+WAF_MODSEC_V3_URL="https://github.com/owasp-modsecurity/ModSecurity/releases/download/v${WAF_MODSEC_V3_VERSION}/modsecurity-v${WAF_MODSEC_V3_VERSION}.tar.gz"
+WAF_MODSEC_V3_SHA256="971e764a456c5b8da431026cfc7bd879d972e25d446e199920722433bdf3f920"
+
+WAF_MODSEC_NGINX_VERSION="1.0.5"
+WAF_MODSEC_NGINX_URL="https://github.com/owasp-modsecurity/ModSecurity-nginx/releases/download/v${WAF_MODSEC_NGINX_VERSION}/ModSecurity-nginx-v${WAF_MODSEC_NGINX_VERSION}.tar.gz"
+WAF_MODSEC_NGINX_SHA256="eb603f1e30c54121ce8eeb26c2d398e4d94f020a0a19cfbe77434fa95e22dd23"
+
+WAF_MODSEC_V2_VERSION="2.9.16"
+WAF_MODSEC_V2_URL="https://github.com/owasp-modsecurity/ModSecurity/releases/download/v${WAF_MODSEC_V2_VERSION}/modsecurity-v${WAF_MODSEC_V2_VERSION}.tar.gz"
+WAF_MODSEC_V2_SHA256="e0b798bbbeaf301dc1731e584cafb74305995eb5e161214a8837681c3a7ea698"
+
+_waf_fetch_verified_tarball() {
+    local url="$1"
+    local expected_sha="$2"
+    local dest="$3"
+    curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${dest}" || return 1
+    local actual_sha
+    actual_sha="$(shasum -a 256 "${dest}" | awk '{print $1}')"
+    if [[ "${actual_sha}" != "${expected_sha}" ]]; then
+        log_message "ERROR" "SHA256 mismatch for ${url}: expected ${expected_sha}, got ${actual_sha}"
+        return 1
+    fi
+}
+
+_waf_build_static_yajl() {
+    local prefix="$1"
+    local work
+    work="$(mktemp -d /tmp/servbay-yajl-XXXXXX)" || return 1
+    (
+        set -euo pipefail
+        cd "${work}"
+        _waf_fetch_verified_tarball "${WAF_YAJL_URL}" "${WAF_YAJL_SHA256}" "yajl.tar.gz"
+        tar -xzf "yajl.tar.gz"
+        cd "yajl-${WAF_YAJL_VERSION}"
+        mkdir -p "${prefix}/include/yajl" "${prefix}/lib/pkgconfig"
+        cp src/api/*.h "${prefix}/include/yajl/"
+        sed -e 's/\${YAJL_MAJOR}/2/g; s/\${YAJL_MINOR}/1/g; s/\${YAJL_MICRO}/0/g' \
+            src/api/yajl_version.h.cmake > "${prefix}/include/yajl/yajl_version.h"
+        local cc_bin="${CC:-clang}"
+        local c_file
+        for c_file in src/*.c; do
+            "$cc_bin" ${=CFLAGS} -fPIC -I"${prefix}/include" -Isrc -c "${c_file}" -o "${c_file:t:r}.o"
+        done
+        ar rcs "${prefix}/lib/libyajl.a" ./*.o
+        cat > "${prefix}/lib/pkgconfig/yajl.pc" <<EOF
+prefix=${prefix}
+exec_prefix=\${prefix}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: yajl
+Description: Yet Another JSON Library
+Version: ${WAF_YAJL_VERSION}
+Libs: -L\${libdir} -lyajl
+Cflags: -I\${includedir}
+EOF
+    )
+    local rc=$?
+    rm -rf "${work}"
+    return $rc
+}
+
+_waf_build_libmodsecurity() {
+    local prefix="$1"
+    local yajl_prefix
+    yajl_prefix="$(mktemp -d /tmp/servbay-waf-yajl-XXXXXX)" || return 1
+    if ! _waf_build_static_yajl "${yajl_prefix}"; then
+        rm -rf "${yajl_prefix}"
+        return 1
+    fi
+    local work
+    work="$(mktemp -d /tmp/servbay-libmodsec-XXXXXX)" || { rm -rf "${yajl_prefix}"; return 1; }
+    (
+        set -euo pipefail
+        cd "${work}"
+        _waf_fetch_verified_tarball "${WAF_MODSEC_V3_URL}" "${WAF_MODSEC_V3_SHA256}" "modsecurity-v3.tar.gz"
+        tar -xzf "modsecurity-v3.tar.gz"
+        cd "modsecurity-v${WAF_MODSEC_V3_VERSION}"
+        local pc_path="${yajl_prefix}/lib/pkgconfig:${PKG_CONFIG_LIBDIR:-${PKG_CONFIG_PATH}}"
+        env \
+            MACOSX_DEPLOYMENT_TARGET="${BUILD_OS_MIN_VERSION}" \
+            DYLD_FALLBACK_LIBRARY_PATH="${SERVBAY_COMMON_LIB_PATH}:${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib" \
+            PKG_CONFIG_LIBDIR="${pc_path}" \
+            PKG_CONFIG_PATH="${pc_path}" \
+            CPPFLAGS="-I${yajl_prefix}/include -I${SERVBAY_COMMON_INCLUDE_PATH}/libxml2 ${CPPFLAGS}" \
+            LDFLAGS="-L${yajl_prefix}/lib -L${SERVBAY_COMMON_LIB_PATH} ${LDFLAGS}" \
+            ./configure \
+                --prefix="${prefix}" \
+                --enable-shared \
+                --disable-static \
+                --disable-examples \
+                --disable-doxygen-doc \
+                --disable-parser-generation \
+                --without-geoip \
+                --without-maxmind \
+                --without-lmdb \
+                --without-ssdeep \
+                --without-lua \
+                --without-pcre \
+                --with-yajl="${yajl_prefix}" \
+                --with-pcre2="${SERVBAY_COMMON_PATH}" \
+                --with-libxml="${SERVBAY_COMMON_PATH}" \
+                --with-curl="${SERVBAY_COMMON_PATH}"
+        make -C others -j"${CPU_NUMBER}"
+        make -C src -j"${CPU_NUMBER}"
+        make -C src install
+        rm -f "${prefix}"/lib/*.la
+        install_name_tool -id "@rpath/libmodsecurity.3.dylib" "${prefix}/lib/libmodsecurity.3.dylib"
+        codesign --force --sign - "${prefix}/lib/libmodsecurity.3.dylib"
+    )
+    local rc=$?
+    rm -rf "${work}" "${yajl_prefix}"
+    return $rc
+}
+
 ###
 # @description Build logic for the Nginx web server.
 # @param $1 string Package version.
@@ -2641,16 +2783,45 @@ build_nginx() {
     # Ensure the final installation directory exists.
     mkdir -p "$prefix"
 
+    # 1.5. Build libmodsecurity v3 + fetch ModSecurity-nginx connector for dynamic WAF module.
+    local modsec_prefix
+    modsec_prefix="$(mktemp -d /tmp/servbay-libmodsec-stage-XXXXXX)" || return 1
+    local modsec_nginx_work
+    modsec_nginx_work="$(mktemp -d /tmp/servbay-modsec-nginx-XXXXXX)" || { rm -rf "${modsec_prefix}"; return 1; }
+    log_message "INFO" "Building libmodsecurity v${WAF_MODSEC_V3_VERSION} for Nginx WAF..."
+    if ! _waf_build_libmodsecurity "${modsec_prefix}"; then
+        log_message "ERROR" "Failed to build libmodsecurity for Nginx."
+        rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
+        return 1
+    fi
+    if ! (
+        set -euo pipefail
+        cd "${modsec_nginx_work}"
+        _waf_fetch_verified_tarball "${WAF_MODSEC_NGINX_URL}" "${WAF_MODSEC_NGINX_SHA256}" "modsec-nginx.tar.gz"
+        tar -xzf "modsec-nginx.tar.gz"
+    ); then
+        log_message "ERROR" "Failed to fetch ModSecurity-nginx v${WAF_MODSEC_NGINX_VERSION}."
+        rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
+        return 1
+    fi
+    local modsec_nginx_dir="${modsec_nginx_work}/ModSecurity-nginx-v${WAF_MODSEC_NGINX_VERSION}"
+
     # 2. Unpack the source code. This changes the current directory.
     unpack_package "$packageFullName" "$sourceFilename"
-    if [[ $? -ne 0 ]]; then return 1; fi
+    if [[ $? -ne 0 ]]; then rm -rf "${modsec_prefix}" "${modsec_nginx_work}"; return 1; fi
 
     # 3. Configure Nginx with a comprehensive set of modules and paths.
     #    All paths are based on the final SERVBAY_BASE_FULL_PATH, not the temporary prefix.
-    log_message "INFO" "Configuring Nginx v${version}..."
+    log_message "INFO" "Configuring Nginx v${version} (with ModSecurity-nginx v${WAF_MODSEC_NGINX_VERSION})..."
     local nginx_etc_dir="${SERVBAY_BASE_FULL_PATH}/etc/nginx"
     local nginx_log_dir="${SERVBAY_BASE_FULL_PATH}/log/nginx"
-    ./configure \
+    env \
+        MACOSX_DEPLOYMENT_TARGET="${BUILD_OS_MIN_VERSION}" \
+        MODSECURITY_INC="${modsec_prefix}/include" \
+        MODSECURITY_LIB="${modsec_prefix}/lib" \
+        NGX_IGNORE_RPATH=YES \
+        DYLD_FALLBACK_LIBRARY_PATH="${modsec_prefix}/lib:${SERVBAY_COMMON_LIB_PATH}:${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib" \
+        ./configure \
         --prefix="${prefix}" \
         --conf-path="${nginx_etc_dir}/nginx.conf" \
         --pid-path="${SERVBAY_TMP_PATH}/pids/nginx.pid" \
@@ -2688,21 +2859,24 @@ build_nginx() {
         --with-stream_ssl_module \
         --with-stream_ssl_preread_module \
         --with-threads \
+        --add-dynamic-module="${modsec_nginx_dir}" \
         --build="ServBay" \
         --with-cc-opt="-I${SERVBAY_COMMON_INCLUDE_PATH} -I${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/include -mmacosx-version-min=${BUILD_OS_MIN_VERSION}" \
-        --with-ld-opt="-L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -mmacosx-version-min=${BUILD_OS_MIN_VERSION}"
+        --with-ld-opt="-L${SERVBAY_COMMON_LIB_PATH} -L${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib -Wl,-rpath,@loader_path/../lib -mmacosx-version-min=${BUILD_OS_MIN_VERSION}"
 
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Nginx configure failed."
+        rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
 
     # 4. Compile and install
     log_message "INFO" "Compiling Nginx (make -j${CPU_NUMBER})..."
-    make -j${CPU_NUMBER}
+    MACOSX_DEPLOYMENT_TARGET="${BUILD_OS_MIN_VERSION}" make -j${CPU_NUMBER}
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Nginx make failed."
+        rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
@@ -2711,6 +2885,28 @@ build_nginx() {
     make install
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Nginx make install failed."
+        rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+
+    # 4.5. Bundle libmodsecurity.3.dylib and dynamic WAF module with relocatable @rpath/@loader_path.
+    mkdir -p "${prefix}/modules" "${prefix}/lib"
+    cp -f objs/ngx_http_modsecurity_module.so "${prefix}/modules/ngx_http_modsecurity_module.so"
+    cp -a "${modsec_prefix}"/lib/libmodsecurity*.dylib "${prefix}/lib/"
+    install_name_tool -id "@rpath/libmodsecurity.3.dylib" "${prefix}/lib/libmodsecurity.3.dylib"
+    local old_dep
+    old_dep="$(otool -L "${prefix}/modules/ngx_http_modsecurity_module.so" | awk '/libmodsecurity/{print $1; exit}')"
+    if [[ -n "${old_dep}" && "${old_dep}" != "@rpath/libmodsecurity.3.dylib" ]]; then
+        install_name_tool -change "${old_dep}" "@rpath/libmodsecurity.3.dylib" "${prefix}/modules/ngx_http_modsecurity_module.so"
+    fi
+    if ! otool -l "${prefix}/modules/ngx_http_modsecurity_module.so" | grep -Fq "@loader_path/../lib"; then
+        install_name_tool -add_rpath "@loader_path/../lib" "${prefix}/modules/ngx_http_modsecurity_module.so"
+    fi
+    codesign --force --sign - "${prefix}/lib/libmodsecurity.3.dylib" "${prefix}/modules/ngx_http_modsecurity_module.so"
+    rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
+    if [[ ! -f "${prefix}/modules/ngx_http_modsecurity_module.so" || ! -f "${prefix}/lib/libmodsecurity.3.dylib" ]]; then
+        log_message "ERROR" "Nginx WAF artifacts missing after install."
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
@@ -2856,6 +3052,65 @@ build_httpd() {
     make install
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Apache HTTPD make install failed."
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+
+    # 5.5. Build OWASP ModSecurity v2 (mod_security2.so) against the installed Apache apxs.
+    log_message "INFO" "Building ModSecurity v${WAF_MODSEC_V2_VERSION} (mod_security2.so) for Apache WAF..."
+    local ap_yajl_prefix
+    ap_yajl_prefix="$(mktemp -d /tmp/servbay-apache-yajl-XXXXXX)" || { cd "$SERVBAY_BUILD_DIR"; return 1; }
+    local ap_modsec_work
+    ap_modsec_work="$(mktemp -d /tmp/servbay-apache-modsec2-XXXXXX)" || { rm -rf "${ap_yajl_prefix}"; cd "$SERVBAY_BUILD_DIR"; return 1; }
+    if ! _waf_build_static_yajl "${ap_yajl_prefix}"; then
+        log_message "ERROR" "Failed to build static yajl for Apache ModSecurity."
+        rm -rf "${ap_yajl_prefix}" "${ap_modsec_work}"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+    if ! (
+        set -euo pipefail
+        cd "${ap_modsec_work}"
+        _waf_fetch_verified_tarball "${WAF_MODSEC_V2_URL}" "${WAF_MODSEC_V2_SHA256}" "modsecurity-v2.tar.gz"
+        tar -xzf "modsecurity-v2.tar.gz"
+        cd "modsecurity-v${WAF_MODSEC_V2_VERSION}"
+        local pc_path="${ap_yajl_prefix}/lib/pkgconfig:${PKG_CONFIG_LIBDIR:-${PKG_CONFIG_PATH}}"
+        env \
+            MACOSX_DEPLOYMENT_TARGET="${BUILD_OS_MIN_VERSION}" \
+            DYLD_FALLBACK_LIBRARY_PATH="${SERVBAY_COMMON_LIB_PATH}:${SERVBAY_COMMON_PATH}/openssl/${OPENSSL_VERSION}/lib" \
+            PKG_CONFIG_LIBDIR="${pc_path}" \
+            PKG_CONFIG_PATH="${pc_path}" \
+            CPPFLAGS="-I${ap_yajl_prefix}/include -I${SERVBAY_COMMON_INCLUDE_PATH}/libxml2 ${CPPFLAGS}" \
+            LDFLAGS="-L${ap_yajl_prefix}/lib -L${SERVBAY_COMMON_LIB_PATH} ${LDFLAGS}" \
+            ./configure \
+                --with-apxs="${prefix}/bin/apxs" \
+                --with-apr="${SERVBAY_COMMON_PATH}/bin/apr-1-config" \
+                --with-apu="${SERVBAY_COMMON_PATH}/bin/apu-1-config" \
+                --without-pcre \
+                --with-pcre2="${SERVBAY_COMMON_PATH}/bin/pcre2-config" \
+                --with-libxml="${SERVBAY_COMMON_PATH}" \
+                --with-curl="${SERVBAY_COMMON_PATH}/bin/curl-config" \
+                --with-yajl="${ap_yajl_prefix}" \
+                --without-lua \
+                --without-ssdeep \
+                --disable-mlogc
+        make -j"${CPU_NUMBER}"
+        local libexec_dir
+        libexec_dir="$("${prefix}/bin/apxs" -q LIBEXECDIR)"
+        mkdir -p "${libexec_dir}"
+        cp -f apache2/.libs/mod_security2.so "${libexec_dir}/mod_security2.so"
+        chmod 0755 "${libexec_dir}/mod_security2.so"
+    ); then
+        log_message "ERROR" "Failed to build ModSecurity v${WAF_MODSEC_V2_VERSION} for Apache."
+        rm -rf "${ap_yajl_prefix}" "${ap_modsec_work}"
+        cd "$SERVBAY_BUILD_DIR"
+        return 1
+    fi
+    rm -rf "${ap_yajl_prefix}" "${ap_modsec_work}"
+    local ap_libexec_dir
+    ap_libexec_dir="$("${prefix}/bin/apxs" -q LIBEXECDIR)"
+    if [[ ! -f "${ap_libexec_dir}/mod_security2.so" ]]; then
+        log_message "ERROR" "Apache mod_security2.so missing at ${ap_libexec_dir}/mod_security2.so"
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi

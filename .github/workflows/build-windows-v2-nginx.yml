@@ -1,0 +1,268 @@
+name: build-windows-v2-nginx
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact Nginx version (e.g. 1.31.11)
+        required: true
+        type: string
+        default: "1.31.11"
+      arch:
+        description: Target Windows architecture
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - x64
+          - arm64
+      source_url:
+        description: Optional override upstream Nginx source tarball URL
+        required: false
+        type: string
+        default: ""
+      source_sha256:
+        description: Optional pinned SHA256 of upstream Nginx source tarball
+        required: false
+        type: string
+        default: ""
+      build_revision:
+        description: Build revision integer (default 0)
+        required: false
+        type: string
+        default: "0"
+      auto_publish:
+        description: "Automatically dispatch ServBay-PKG-Uploader-v1 to publish on success"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        env:
+          ARCH: ${{ inputs.arch }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          arch = os.environ["ARCH"]
+          rows = []
+          if arch in ("all", "x64"):
+              rows.append({
+                  "arch": "x64",
+                  "pe_arch": "x86_64",
+                  "runner": "windows-latest",
+                  "py_arch": "x64",
+                  "vs_component": "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                  "minimum_os": "10.0",
+              })
+          if arch in ("all", "arm64"):
+              rows.append({
+                  "arch": "arm64",
+                  "pe_arch": "arm64",
+                  "runner": "windows-11-arm",
+                  "py_arch": "arm64",
+                  "vs_component": "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
+                  "minimum_os": "11.0",
+              })
+          print("matrix=" + json.dumps({"include": rows}))
+          PY
+
+  build:
+    name: Build Windows v2 nginx ${{ inputs.version }} (${{ matrix.arch }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: ${{ matrix.py_arch }}
+
+      - name: Install build tools (cmake, strawberryperl, 7zip)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toInstall = @()
+          if (-not (Test-Path "C:\Program Files\CMake\bin\cmake.exe")) { $toInstall += "cmake" }
+          if (-not (Test-Path "C:\Strawberry\perl\bin\perl.exe")) { $toInstall += "strawberryperl" }
+          if (-not (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $toInstall += "7zip" }
+          if ($toInstall.Count -gt 0) {
+            choco feature enable -n=allowGlobalConfirmation
+            choco install @toInstall --yes --no-progress --limit-output
+          }
+          @(
+            "C:\Program Files\CMake\bin",
+            "C:\Strawberry\perl\site\bin",
+            "C:\Strawberry\perl\bin",
+            "C:\Program Files\7-Zip"
+          ) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Locate Visual Studio toolchain via vswhere
+        shell: pwsh
+        env:
+          VS_COMPONENT: ${{ matrix.vs_component }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsInstall = (& $vswhere -latest -products * -requires $env:VS_COMPONENT -property installationPath | Select-Object -First 1)
+          if (-not $vsInstall) {
+            throw "Visual Studio C++ tools not found for component $($env:VS_COMPONENT)"
+          }
+          $vcvarsall = Join-Path $vsInstall "VC\Auxiliary\Build\vcvarsall.bat"
+          if (-not (Test-Path $vcvarsall)) { throw "vcvarsall.bat missing at $vcvarsall" }
+          Write-Host "Using vcvarsall.bat: $vcvarsall"
+          "VCVARSALL=$vcvarsall" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Download & extract Nginx source
+        shell: pwsh
+        env:
+          PKG_VERSION: ${{ inputs.version }}
+          SOURCE_URL: ${{ inputs.source_url }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = if ($env:SOURCE_URL) { $env:SOURCE_URL } else { "https://nginx.org/download/nginx-$($env:PKG_VERSION).tar.gz" }
+          "RESOLVED_SOURCE_URL=$url" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force -Path work\src, work\install, work\out | Out-Null
+          $srcArchive = Join-Path $PWD "work\nginx-src.tar.gz"
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $srcArchive
+          $actualSha = (Get-FileHash $srcArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($env:SOURCE_SHA256 -and ($actualSha -ne $env:SOURCE_SHA256.ToLowerInvariant())) {
+            throw "Source SHA256 mismatch: expected $($env:SOURCE_SHA256), got $actualSha"
+          }
+          & tar.exe -xzf $srcArchive -C work\src --strip-components=1
+
+      - name: Build Windows Nginx with ModSecurity WAF
+        shell: pwsh
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File "runtime-windows/build_nginx_waf.ps1" `
+            -TargetArch $env:TARGET_ARCH `
+            -NginxSrcDir (Join-Path $PWD "work\src") `
+            -WorkDir (Join-Path $PWD "work") `
+            -InstallDir (Join-Path $PWD "work\install") `
+            -VcvarsAll $env:VCVARSALL
+          if ($LASTEXITCODE -ne 0) { throw "Nginx WAF build failed" }
+
+      - name: Verify native PE architecture
+        shell: pwsh
+        env:
+          PE_ARCH: ${{ matrix.pe_arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python runtime-windows/arm64/verify_pe_arm64.py --root work\install --arch $env:PE_ARCH
+
+      - name: Pack schema-2 Windows Nginx artifact
+        shell: pwsh
+        id: pack
+        env:
+          PKG_VERSION: ${{ inputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          MINIMUM_OS: ${{ matrix.minimum_os }}
+          BUILD_REV: ${{ inputs.build_revision }}
+          PRODUCER_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage7z = Join-Path $PWD "work\nginx-$($env:PKG_VERSION)-windows-$($env:TARGET_ARCH).7z"
+          if (Test-Path $stage7z) { Remove-Item -Force $stage7z }
+          & "C:\Program Files\7-Zip\7z.exe" a -t7z -mx=5 -y $stage7z ".\work\install\*" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z staging failed" }
+          $zipHash = (Get-FileHash $stage7z -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipBytes = (Get-Item $stage7z).Length
+          @{
+            path = $stage7z
+            version = $env:PKG_VERSION
+            sha256 = $zipHash
+            bytes = $zipBytes
+            url = $env:RESOLVED_SOURCE_URL
+          } | ConvertTo-Json | Set-Content -Encoding utf8 work\source.json
+          @{
+            runtime_version = "v2"
+            os = "windows"
+            kind = "package"
+            name = "nginx"
+            version = $env:PKG_VERSION
+            arch = $env:TARGET_ARCH
+            build_revision = [int]$env:BUILD_REV
+          } | ConvertTo-Json | Set-Content -Encoding utf8 work\identity.json
+          @{
+            commit = $env:PRODUCER_COMMIT
+            run_id = $env:RUN_ID
+            run_attempt = [int]$env:RUN_ATTEMPT
+          } | ConvertTo-Json | Set-Content -Encoding utf8 work\producer.json
+          if (Test-Path work\out) { Remove-Item -Recurse -Force work\out }
+          python runtime-windows/repack_v2.py `
+            --source work\source.json `
+            --identity work\identity.json `
+            --producer work\producer.json `
+            --minimum-os $env:MINIMUM_OS `
+            --output-dir work\out `
+            --seven-zip "C:\Program Files\7-Zip\7z.exe"
+          if ($LASTEXITCODE -ne 0) { throw "repack_v2.py failed" }
+          python -c "import json, os, sys; from pathlib import Path; sys.path.insert(0, 'runtime/ci'); import package_meta; meta = json.loads(Path('work/out/meta.json').read_text()); open(os.environ['GITHUB_OUTPUT'], 'a').write('artifact_name=' + package_meta.artifact_name(meta) + '\n')"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.artifact_name }}
+          if-no-files-found: error
+          path: work\out\**
+          retention-days: 14
+
+  notify-uploader:
+    needs: build
+    if: ${{ inputs.auto_publish && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch downstream Uploader (windows v2)
+        env:
+          DISPATCH_PAT: ${{ secrets.DISPATCH_PAT }}
+          TARGET_REPO: ${{ vars.TARGET_REPO || secrets.TARGET_REPO }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PRODUCER_COMMIT: ${{ github.sha }}
+          TARGET_OS: "windows"
+          TARGET_KIND: "package"
+        run: |
+          set -euo pipefail
+          : "${DISPATCH_PAT:?DISPATCH_PAT secret is not set}"
+          : "${TARGET_REPO:?TARGET_REPO variable or secret is not set}"
+          payload="$(python3 - <<'PY'
+          import json, os
+          data = dict(
+              runtime_version="v2",
+              os=os.environ["TARGET_OS"],
+              kind=os.environ["TARGET_KIND"],
+              run_id=os.environ["RUN_ID"],
+              run_attempt=int(os.environ["RUN_ATTEMPT"]),
+              producer_commit=os.environ["PRODUCER_COMMIT"],
+              dry_run=False,
+          )
+          print(json.dumps(dict(event_type="builder-build-complete", client_payload=data)))
+          PY
+          )"
+          curl --fail -sS -X POST \
+            -H "Authorization: Bearer ${DISPATCH_PAT}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${TARGET_REPO}/dispatches" \
+            -d "$payload"
