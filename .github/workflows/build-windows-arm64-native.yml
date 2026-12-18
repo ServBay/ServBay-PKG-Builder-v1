@@ -1118,6 +1118,13 @@ jobs:
                   t = t.replace("EVP_MD_CTX_cleanup(&md_ctx);", "EVP_MD_CTX_destroy(md_ctx);")
                   phar_u.write_text(t, encoding="utf-8")
 
+          # PHP 5.3/5.4 win32/glob.c uses ARG_MAX removed in modern Windows SDK
+          glob_c = src / "win32/glob.c"
+          if glob_c.is_file():
+              t = glob_c.read_text(encoding="utf-8", errors="ignore")
+              if "ARG_MAX" in t and "#define ARG_MAX" not in t:
+                  glob_c.write_text("#ifndef ARG_MAX\n#define ARG_MAX 14500\n#endif\n" + t, encoding="utf-8")
+
           # CVE patch C89 fix if it contains `|| true`
           sess = src / "ext/session/session.c"
           if sess.is_file():
