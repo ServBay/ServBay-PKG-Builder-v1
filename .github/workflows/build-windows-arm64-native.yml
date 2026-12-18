@@ -1030,8 +1030,8 @@ jobs:
           if cu.is_file():
               t = cu.read_text(encoding="utf-8", errors="ignore")
               t = t.replace("if (version.match(/x64/))", "if (version.match(/x64|ARM64/i))")
-              t = t.replace("VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';", "VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';\nfor (var _v = 1900; _v <= 1999; _v++) { VC_VERSIONS[_v] = (_v >= 1950 ? 'VS18 (MSVC ' + _v + ')' : 'VS17 (MSVC ' + _v + ')'); }")
-              t = t.replace("VC_VERSIONS_SHORT[1800] = 'VC12';", "VC_VERSIONS_SHORT[1800] = 'VC12';\nfor (var _v = 1900; _v <= 1999; _v++) { VC_VERSIONS_SHORT[_v] = (_v >= 1950 ? 'VS18' : 'VS17'); }")
+              t = t.replace("VC_VERSIONS[1600] = 'MSVC10 (Visual C++ 2010)';", "VC_VERSIONS[1600] = 'MSVC10 (Visual C++ 2010)';\nfor (var _v = 1900; _v <= 1999; _v++) { VC_VERSIONS[_v] = (_v >= 1950 ? 'VS18 (MSVC ' + _v + ')' : 'VS17 (MSVC ' + _v + ')'); }")
+              t = t.replace("VC_VERSIONS_SHORT[1600] = 'VC10';", "VC_VERSIONS_SHORT[1600] = 'VC10';\nfor (var _v = 1900; _v <= 1999; _v++) { VC_VERSIONS_SHORT[_v] = (_v >= 1950 ? 'VS18' : 'VS17'); }")
               t = t.replace("} else if (value.length == 0) {", "} else if (value == null || value.length == 0) {")
               t = t.replace('CHECK_LIB("ssleay32.lib",', 'CHECK_LIB("libssl.lib;ssleay32.lib",')
               t = t.replace('CHECK_LIB("libeay32.lib",', 'CHECK_LIB("libcrypto.lib;libeay32.lib",')
