@@ -1025,8 +1025,8 @@ jobs:
           if cu.is_file():
               t = cu.read_text(encoding="utf-8", errors="ignore")
               t = t.replace("if (version.match(/x64/))", "if (version.match(/x64|ARM64/i))")
-              t = t.replace("VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';", "VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';\nVC_VERSIONS[1900] = 'MSVC14';\nVC_VERSIONS[1944] = 'VS17 (MSVC 14.44)';\nVC_VERSIONS[1950] = 'VS18 (MSVC 14.50)';")
-              t = t.replace("VC_VERSIONS_SHORT[1800] = 'VC12';", "VC_VERSIONS_SHORT[1800] = 'VC12';\nVC_VERSIONS_SHORT[1900] = 'VC14';\nVC_VERSIONS_SHORT[1944] = 'VS17';\nVC_VERSIONS_SHORT[1950] = 'VS18';")
+              t = t.replace("VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';", "VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';\nfor (var _v = 1900; _v <= 1999; _v++) { VC_VERSIONS[_v] = (_v >= 1950 ? 'VS18 (MSVC ' + _v + ')' : 'VS17 (MSVC ' + _v + ')'); }")
+              t = t.replace("VC_VERSIONS_SHORT[1800] = 'VC12';", "VC_VERSIONS_SHORT[1800] = 'VC12';\nfor (var _v = 1900; _v <= 1999; _v++) { VC_VERSIONS_SHORT[_v] = (_v >= 1950 ? 'VS18' : 'VS17'); }")
               t = t.replace("} else if (value.length == 0) {", "} else if (value == null || value.length == 0) {")
               t = t.replace('CHECK_LIB("ssleay32.lib",', 'CHECK_LIB("libssl.lib;ssleay32.lib",')
               t = t.replace('CHECK_LIB("libeay32.lib",', 'CHECK_LIB("libcrypto.lib;libeay32.lib",')
@@ -1104,10 +1104,21 @@ jobs:
             python -c $php5Patch "$src" "$env:PKG_VERSION"
             if ($LASTEXITCODE -ne 0) { throw "PHP 5.x ARM64 patch failed" }
 
+            # Provide bison.exe/flex.exe shims from choco winflexbison3 (win_bison.exe / win_flex.exe)
+            $bisonShim = Join-Path $PWD "work\bison-shim"
+            New-Item -ItemType Directory -Force -Path $bisonShim | Out-Null
+            $wb = Get-Command win_bison.exe -ErrorAction SilentlyContinue
+            if ($wb) {
+              $wbDir = Split-Path $wb.Source
+              Copy-Item "$wbDir\*" $bisonShim -Recurse -Force
+              Copy-Item $wb.Source "$bisonShim\bison.exe" -Force
+              if (Test-Path "$wbDir\win_flex.exe") { Copy-Item "$wbDir\win_flex.exe" "$bisonShim\flex.exe" -Force }
+            }
+
             $php5Cfg = "--disable-all --disable-zts --enable-cli --enable-cgi --enable-bcmath --enable-calendar --enable-ctype --enable-filter --enable-hash --enable-json --enable-mbstring --enable-mbregex --with-mysqlnd=yes --with-mysqli=mysqlnd --enable-pdo --with-pdo-mysql=mysqlnd --with-sqlite3 --with-pdo-sqlite --enable-phar --enable-session --enable-sockets --enable-tokenizer --enable-exif --enable-fileinfo --enable-ftp --with-openssl --with-extra-includes=`"$ssl11Dst\include`" --with-extra-libs=`"$ssl11Dst\lib`""
             $php5Cmd = @"
             call "$env:VCVARSALL" arm64
-            set PATH=$sdkRoot\bin;$ssl11Dst\bin;%PATH%
+            set PATH=$bisonShim;$sdkRoot\bin;$ssl11Dst\bin;%PATH%
             cd /d "$src"
             call buildconf.bat || exit /b 41
             call configure.bat $php5Cfg || exit /b 42
