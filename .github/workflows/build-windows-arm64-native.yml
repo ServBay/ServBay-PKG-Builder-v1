@@ -15,6 +15,7 @@ on:
           - cloudflared
           - minio
           - meilisearch
+          - php
       version:
         description: "Exact upstream package version (e.g. 1.29.0, 11.8.6, 8.4.5, 18.1)"
         required: true
@@ -948,6 +949,194 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Meilisearch ARM64 build failed" }
             Copy-Item (Join-Path $src "target\release\meilisearch.exe") "$inst\meilisearch.exe" -Force
           }
+          elseif ($env:PKG_NAME -eq "php") {
+            # UTM-verified native Windows ARM64 PHP 5.x (5.3 / 5.4 / 5.5 / 5.6) build with OpenSSL 1.1.1w + core extensions
+            $phpSeries = ($env:PKG_VERSION -split '\.')[0..1] -join '.'
+            # 1. Build native ARM64 OpenSSL 1.1.1w
+            $ssl11Src = Join-Path $PWD "work\ssl11-src"
+            $ssl11Dst = Join-Path $PWD "work\ssl11-arm64"
+            $ssl11Tar = Join-Path $PWD "work\openssl-1.1.1w.tar.gz"
+            New-Item -ItemType Directory -Force -Path $ssl11Src, $ssl11Dst | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz" -OutFile $ssl11Tar
+            & tar.exe -xzf $ssl11Tar -C $ssl11Src --strip-components=1
+            $ssl11Cmd = @"
+            call "$env:VCVARSALL" arm64
+            cd /d "$ssl11Src"
+            perl Configure VC-WIN64-ARM no-asm no-tests "--prefix=$ssl11Dst" "--openssldir=$ssl11Dst\ssl" || exit /b 1
+            nmake build_libs || exit /b 1
+            nmake install_sw || exit /b 1
+          "@
+            Set-Content -Path "work\ssl11.cmd" -Value $ssl11Cmd -Encoding ascii; cmd.exe /c "work\ssl11.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "OpenSSL 1.1.1w ARM64 build failed for PHP 5.x" }
+            Copy-Item "$ssl11Dst\lib\libssl.lib" "$ssl11Dst\lib\ssleay32.lib" -Force
+            Copy-Item "$ssl11Dst\lib\libcrypto.lib" "$ssl11Dst\lib\libeay32.lib" -Force
+            if (-not (Test-Path "$ssl11Dst\include\openssl\applink.c")) {
+              Set-Content -Path "$ssl11Dst\include\openssl\applink.c" -Value "/* applink stub */" -Encoding ascii
+            }
+
+            # 2. Download php-sdk-binary-tools (for bison/re2c/buildconf tools)
+            $sdkZip = Join-Path $PWD "work\php-sdk.zip"
+            $sdkDir = Join-Path $PWD "work\php-sdk"
+            New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/php/php-sdk-binary-tools/archive/refs/tags/php-sdk-2.2.0.zip" -OutFile $sdkZip
+            Expand-Archive -LiteralPath $sdkZip -DestinationPath $sdkDir -Force
+            $sdkRoot = (Get-ChildItem -Path $sdkDir -Directory | Select-Object -First 1).FullName
+
+            # 3. Apply ServBay CVE + OpenSSL 1.1.1 patches
+            $patchRoot = Join-Path $PWD "runtime-v2\patch\php$phpSeries"
+            $cvePatch = Join-Path $patchRoot "cve-2026-109618-109619.patch"
+            $sslPatch = Join-Path $patchRoot "php-$phpSeries.x-OpenSSL-1.1.1.patch"
+            $completePatch = Join-Path $patchRoot "php$phpSeries-servbay-complete.patch"
+            Push-Location $src
+            $ErrorActionPreference = 'Continue'
+            if (Test-Path $sslPatch) {
+              Write-Host "Applying $sslPatch"
+              & git apply --whitespace=nowarn --ignore-whitespace -p1 $sslPatch
+            } elseif (Test-Path $completePatch) {
+              Write-Host "Applying $completePatch"
+              & git apply --whitespace=nowarn --ignore-whitespace -p1 $completePatch
+            }
+            if (Test-Path $cvePatch) {
+              Write-Host "Applying $cvePatch"
+              & git apply --whitespace=nowarn --ignore-whitespace -p1 $cvePatch
+            }
+            $ErrorActionPreference = 'Stop'
+            Pop-Location
+
+            # 4. Apply UTM-verified MSVC >=1900 + ARM64 patches for PHP 5.x
+            $php5Patch = @'
+          import re, sys
+          from pathlib import Path
+          src = Path(sys.argv[1])
+          ver = sys.argv[2]
+
+          # Stamp local security version in main/php_version.h if 4-segment (e.g. 5.6.40.1)
+          if ver.count(".") == 3:
+              base_ver = ".".join(ver.split(".")[:3])
+              extra = "." + ver.split(".")[3]
+              vh = src / "main/php_version.h"
+              if vh.is_file():
+                  vt = vh.read_text(encoding="utf-8", errors="ignore")
+                  vt = vt.replace(f'#define PHP_VERSION "{base_ver}"', f'#define PHP_VERSION "{ver}"')
+                  vt = vt.replace('#define PHP_EXTRA_VERSION ""', f'#define PHP_EXTRA_VERSION "{extra}"')
+                  vh.write_text(vt, encoding="utf-8")
+
+          cu = src / "win32/build/confutils.js"
+          if cu.is_file():
+              t = cu.read_text(encoding="utf-8", errors="ignore")
+              t = t.replace("if (version.match(/x64/))", "if (version.match(/x64|ARM64/i))")
+              t = t.replace("VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';", "VC_VERSIONS[1800] = 'MSVC12 (Visual C++ 2013)';\nVC_VERSIONS[1900] = 'MSVC14';\nVC_VERSIONS[1944] = 'VS17 (MSVC 14.44)';\nVC_VERSIONS[1950] = 'VS18 (MSVC 14.50)';")
+              t = t.replace("VC_VERSIONS_SHORT[1800] = 'VC12';", "VC_VERSIONS_SHORT[1800] = 'VC12';\nVC_VERSIONS_SHORT[1900] = 'VC14';\nVC_VERSIONS_SHORT[1944] = 'VS17';\nVC_VERSIONS_SHORT[1950] = 'VS18';")
+              t = t.replace("} else if (value.length == 0) {", "} else if (value == null || value.length == 0) {")
+              t = t.replace('CHECK_LIB("ssleay32.lib",', 'CHECK_LIB("libssl.lib;ssleay32.lib",')
+              t = t.replace('CHECK_LIB("libeay32.lib",', 'CHECK_LIB("libcrypto.lib;libeay32.lib",')
+              t = t.replace('CHECK_LIB("ssleay32_a.lib",', 'CHECK_LIB("libssl.lib;ssleay32_a.lib",')
+              t = t.replace('CHECK_LIB("libeay32_a.lib",', 'CHECK_LIB("libcrypto.lib;libeay32_a.lib",')
+              cu.write_text(t, encoding="utf-8")
+
+          for rel in ("Zend/zend_config.w32.h", "main/config.w32.h"):
+              fp = src / rel
+              if fp.is_file():
+                  t = fp.read_text(encoding="utf-8", errors="ignore")
+                  t = re.sub(r"(?m)^(#\s*define\s+snprintf\s+_snprintf.*)$", "#if _MSC_VER < 1900\n\\1\n#endif", t)
+                  t = re.sub(r"(?m)^(#\s*define\s+vsnprintf\s+_vsnprintf.*)$", "#if _MSC_VER < 1900\n\\1\n#endif", t)
+                  fp.write_text(t, encoding="utf-8")
+
+          si = src / "win32/php_stdint.h"
+          if si.is_file():
+              t = si.read_text(encoding="utf-8", errors="ignore")
+              if "PHP_WIN32_BSD_TYPES_DEFINED" not in t:
+                  bsd = (
+                      "#if defined(_MSC_VER) && _MSC_VER >= 1900\n"
+                      "#include <stdint.h>\n#include <inttypes.h>\n"
+                      "#ifndef PHP_WIN32_BSD_TYPES_DEFINED\n#define PHP_WIN32_BSD_TYPES_DEFINED\n"
+                      "typedef uint8_t u_char; typedef uint16_t u_short; typedef uint32_t u_int; typedef unsigned long u_long;\n"
+                      "typedef int8_t int8; typedef int16_t int16; typedef int32_t int32; typedef int64_t int64;\n"
+                      "typedef uint8_t uint8; typedef uint16_t uint16; typedef uint32_t uint32; typedef uint64_t uint64;\n"
+                      "typedef uint8_t u_int8_t; typedef uint16_t u_int16_t; typedef uint32_t u_int32_t; typedef uint64_t u_int64_t;\n"
+                      "#endif\n#else\n"
+                  )
+                  si.write_text(bsd + t + "\n#endif\n", encoding="utf-8")
+
+          it = src / "win32/php_inttypes.h"
+          if it.is_file():
+              t = it.read_text(encoding="utf-8", errors="ignore")
+              if "#if defined(_MSC_VER) && _MSC_VER >= 1900" not in t:
+                  it.write_text("#if defined(_MSC_VER) && _MSC_VER >= 1900\n#include <inttypes.h>\n#else\n" + t + "\n#endif\n", encoding="utf-8")
+
+          tm = src / "win32/time.h"
+          if tm.is_file():
+              t = tm.read_text(encoding="utf-8", errors="ignore")
+              t = re.sub(r"(?s)(struct\s+timespec\s*\{[^}]+\}\s*;)", "#if !defined(_MSC_VER) || _MSC_VER < 1900\n\\1\n#endif", t)
+              tm.write_text(t, encoding="utf-8")
+
+          sg = src / "win32/signal.h"
+          if sg.is_file():
+              t = sg.read_text(encoding="utf-8", errors="ignore")
+              sg.write_text(t.replace("../include/signal.h", "../ucrt/signal.h"), encoding="utf-8")
+
+          for pcre_f in (src / "ext/pcre").rglob("*"):
+              if pcre_f.is_file() and pcre_f.suffix.lower() in (".h", ".c"):
+                  t = pcre_f.read_text(encoding="utf-8", errors="ignore")
+                  if "#define SUPPORT_JIT" in t:
+                      t = re.sub(r"(?m)^#define\s+SUPPORT_JIT.*$", "/* disabled on ARM64 */", t)
+                      pcre_f.write_text(t, encoding="utf-8")
+
+          oc = src / "ext/openssl/openssl.c"
+          if oc.is_file():
+              t = oc.read_text(encoding="utf-8", errors="ignore")
+              t = re.sub(r"\btimezone\b", "_timezone", t)
+              oc.write_text(t, encoding="utf-8")
+
+          xp = src / "ext/openssl/xp_ssl.c"
+          if xp.is_file():
+              t = xp.read_text(encoding="utf-8", errors="ignore")
+              t = t.replace("x509_store_ctx->cert", "X509_STORE_CTX_get0_cert(x509_store_ctx)")
+              xp.write_text(t, encoding="utf-8")
+
+          # CVE patch C89 fix if it contains `|| true`
+          sess = src / "ext/session/session.c"
+          if sess.is_file():
+              t = sess.read_text(encoding="utf-8", errors="ignore")
+              if "|| true)" in t:
+                  sess.write_text(t.replace("|| true)", "|| 1)"), encoding="utf-8")
+          '@
+            python -c $php5Patch "$src" "$env:PKG_VERSION"
+            if ($LASTEXITCODE -ne 0) { throw "PHP 5.x ARM64 patch failed" }
+
+            $php5Cfg = "--disable-all --disable-zts --enable-cli --enable-cgi --enable-bcmath --enable-calendar --enable-ctype --enable-filter --enable-hash --enable-json --enable-mbstring --enable-mbregex --with-mysqlnd=yes --with-mysqli=mysqlnd --enable-pdo --with-pdo-mysql=mysqlnd --with-sqlite3 --with-pdo-sqlite --enable-phar --enable-session --enable-sockets --enable-tokenizer --enable-exif --enable-fileinfo --enable-ftp --with-openssl --with-extra-includes=`"$ssl11Dst\include`" --with-extra-libs=`"$ssl11Dst\lib`""
+            $php5Cmd = @"
+            call "$env:VCVARSALL" arm64
+            set PATH=$sdkRoot\bin;$ssl11Dst\bin;%PATH%
+            cd /d "$src"
+            call buildconf.bat || exit /b 41
+            call configure.bat $php5Cfg || exit /b 42
+            nmake /nologo || exit /b 43
+          "@
+            Set-Content -Path "work\run.cmd" -Value $php5Cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "PHP 5.x ARM64 build failed" }
+
+            $relDir = Join-Path $src "x64\Release"
+            New-Item -ItemType Directory -Force -Path "$inst\bin", "$inst\ext", "$inst\etc" | Out-Null
+            foreach ($f in @("php.exe", "php-cgi.exe", "php5.dll")) {
+              Copy-Item (Join-Path $relDir $f) "$inst\bin\" -Force
+            }
+            Get-ChildItem "$relDir\php_*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item $_.FullName "$inst\ext\" -Force
+            }
+            if (Test-Path "$ssl11Dst\bin\*.dll") {
+              Copy-Item "$ssl11Dst\bin\*.dll" "$inst\bin\" -Force
+            }
+            foreach ($ini in @("php.ini-production", "php.ini-development")) {
+              if (Test-Path (Join-Path $src $ini)) {
+                Copy-Item (Join-Path $src $ini) "$inst\etc\" -Force
+              }
+            }
+            & "$inst\bin\php.exe" -n -v
+            if ($LASTEXITCODE -ne 0) { throw "PHP 5.x ARM64 php.exe smoke test failed" }
+            & "$inst\bin\php-cgi.exe" -n -v
+            if ($LASTEXITCODE -ne 0) { throw "PHP 5.x ARM64 php-cgi.exe smoke test failed" }
+          }
 
       - name: Verify 100% native PE 0xAA64 binaries
         shell: pwsh
@@ -997,6 +1186,16 @@ jobs:
           if (Test-Path work\out) { Remove-Item -Recurse -Force work\out }
           if ($env:PKG_NAME -eq "postgresql") {
             python runtime-windows/arm64/pack_postgresql_arm64.py `
+              --install-dir work\install `
+              --source-archive work\source.archive `
+              --source-url "$env:SOURCE_URL" `
+              --identity work\identity.json `
+              --producer work\producer.json `
+              --minimum-os 11.0 `
+              --output-dir work\out `
+              --seven-zip "C:\Program Files\7-Zip\7z.exe"
+          } elseif ($env:PKG_NAME -eq "php") {
+            python runtime-windows/arm64/pack_php5_arm64.py `
               --install-dir work\install `
               --source-archive work\source.archive `
               --source-url "$env:SOURCE_URL" `
