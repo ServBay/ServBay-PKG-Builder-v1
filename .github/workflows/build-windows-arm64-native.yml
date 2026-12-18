@@ -1099,12 +1099,13 @@ jobs:
               t = t.replace("x509_store_ctx->cert", "X509_STORE_CTX_get0_cert(x509_store_ctx)")
               xp.write_text(t, encoding="utf-8")
 
-          # PHP 5.3/5.4 win32/build/config.w32 passes removed MSVC /Wp64 flag (D8021 error)
+          # PHP 5.3/5.4 win32/build/config.w32 passes removed MSVC /Wp64 flag (D8021) and 3-part /version:5.x.y (LNK1117)
           cfg_w32 = src / "win32/build/config.w32"
           if cfg_w32.is_file():
               t = cfg_w32.read_text(encoding="utf-8", errors="ignore")
-              if "/Wp64" in t:
-                  cfg_w32.write_text(t.replace("/Wp64", ""), encoding="utf-8")
+              t = t.replace("/Wp64", "")
+              t = re.sub(r'DEFINE\("LDFLAGS",\s*"/nologo /version:"[^;]*\);', 'DEFINE("LDFLAGS", "/nologo");', t, flags=re.S)
+              cfg_w32.write_text(t, encoding="utf-8")
 
           # PHP 5.3/5.4/5.5 ext/phar/util.c uses stack-allocated EVP_MD_CTX md_ctx (incompatible with OpenSSL 1.1.1)
           phar_u = src / "ext/phar/util.c"
