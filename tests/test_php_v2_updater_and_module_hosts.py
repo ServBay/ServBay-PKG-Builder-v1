@@ -303,6 +303,58 @@ class ModulePipelineStaleBaseTests(unittest.TestCase):
         self.mp._resolve_auto_module_revisions(rows, fresh_catalog, base_215, "14.0", state=state)
         self.assertEqual(rows[0]["build_revision"], 5)
 
+    def test_plan_reserved_modules_unpacks_github_state_store_sha_state_tuple(self):
+        import json, tempfile
+        sha = "1" * 64
+        base_215 = {"version": "2.1.5", "runtime_sha256": "2" * 64, "devlib_sha256": "3" * 64}
+        host_ctx = {
+            "type": "php",
+            "series": "8.2",
+            "abi": {
+                "module_api": 20220829,
+                "zend_extension_api": 420220829,
+                "extension_build": "API20220829,NTS",
+                "zend_extension_build": "API420220829,NTS",
+                "zts": False,
+                "debug": False,
+            },
+        }
+        host_req = {
+            "origin": "catalog-host",
+            "host": {**host_ctx, "version": "8.2.37", "package_sha256": sha},
+            "arch": "arm64",
+            "base": base_215,
+            "minimum_os": "14.0",
+            "filename": "php-8.2.37.tar.gz",
+            "download_url": "https://dl-v2.servbay.com/macOS/packages/arm64/php/php-8.2.37.tar.gz",
+        }
+        state_dict = {
+            "units": {
+                "u1": {
+                    "status": "build-ready",
+                    "record": {
+                        "runtime_version": "v2", "os": "macos", "kind": "php-extension",
+                        "name": "memcache", "version": "8.2", "build_revision": 4,
+                        "arch": "arm64", "host": host_ctx,
+                    },
+                }
+            }
+        }
+        producer = {"commit": "a" * 40, "run_id": "12345", "run_attempt": 1}
+        with tempfile.TemporaryDirectory() as tmp:
+            cand_dir = Path(tmp) / "candidates"
+            cand_dir.mkdir()
+            with mock.patch.object(self.mp, "read_catalog", return_value={"status_code": 200, "data": {"extensions": []}}), \
+                 mock.patch.object(self.mp._state, "github_state_store", return_value=(lambda: ("deadbeef" * 5, state_dict), None)), \
+                 mock.patch.object(self.mp._state, "reserve_github", side_effect=lambda recs, *a, **kw: {"include": recs, "diagnostics": []}):
+                plan, matrix, _, _ = self.mp.plan_reserved_modules(
+                    str(cand_dir), json.dumps(host_req), "https://www.servbay.com/api/v1/extension",
+                    producer, "ServBay/ServBay-PKG-Builder-v1", tmp, module_revision=0,
+                )
+        memcache = next(r for r in plan["include"] if r["name"] == "memcache")
+        self.assertEqual(memcache["build_revision"], 5)
+        self.assertTrue(any(r["name"] == "memcache" and r["build_revision"] == 5 for r in matrix["include"]))
+
 
 if __name__ == "__main__":
     unittest.main()

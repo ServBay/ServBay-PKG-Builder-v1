@@ -573,7 +573,7 @@ jobs:
         id: modules
         env:
           HOST_REQUEST: ${{ inputs.host_request }}
-          MODULE_CATALOG_URL: ${{ vars.MODULE_CATALOG_URL }}
+          MODULE_CATALOG_URL: ${{ vars.MODULE_CATALOG_URL || 'https://www.servbay.com/api/v1/extension' }}
           MODULE_REVISION: ${{ inputs.module_revision }}
           SCOPE_RESERVATIONS: ${{ inputs.scope_reservations }}
           PRODUCER_COMMIT: ${{ needs.plan.outputs.commit }}

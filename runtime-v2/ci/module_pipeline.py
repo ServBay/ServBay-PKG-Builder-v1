@@ -493,11 +493,13 @@ def plan_reserved_modules(candidate_dir, host_request, catalog_url, producer, re
     if module_revision == 0:
         try:
             read_state, _ = _state.github_state_store(repository, 'runtime-v2/config/build-state.json')
-            state_obj, _ = read_state()
+            _, state_obj = read_state()
         except Exception:
             local_state = Path(__file__).parents[1] / 'config/build-state.json'
             if local_state.is_file():
                 state_obj = json.loads(local_state.read_text())
+        if state_obj is not None and not isinstance(state_obj, dict):
+            raise ValueError('Builder ledger did not return a state mapping')
     plan = plan_modules(candidates, catalog, producer, module_revision=module_revision, state=state_obj)
     reserved = _state.reserve_github(plan['include'], producer, repository, Path(work_dir) / 'reservation',
                                      reconcile_records=plan['include'] if selected_only else None) if plan['include'] else {'include': [], 'diagnostics': []}
