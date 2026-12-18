@@ -1004,6 +1004,10 @@ class WindowsPackageUpdater:
         if package == 'postgresql':
             return f"postgresql-{version}-1-windows-x64-binaries.zip"
 
+        # Apache Maven: binary zip from archive.apache.org
+        if package == 'maven':
+            return f"apache-maven-{version}-bin.zip"
+
         # ngrok: download token
         if package == 'ngrok':
             token = self.ngrok_tokens.get('default', '')
@@ -1042,6 +1046,7 @@ class WindowsPackageUpdater:
             # tags; the Windows binary is built on demand by our fork
             # ServBay/Memcached-Windows-Portable (see build-windows.yml Stage 1).
             'memcached': ('memcached', 'memcached'),
+            'maven': ('apache', 'maven'),
             'nginx': ('nginx', 'nginx'),
             'adminer': ('vrana', 'adminer'),
             'phpmyadmin': ('phpmyadmin', 'phpmyadmin'),
@@ -1059,31 +1064,41 @@ class WindowsPackageUpdater:
             print(f"  Checking {package}...", end=' ')
             sys.stdout.flush()
 
+            cleaned = None
             data = self.get_github_api(f"https://api.github.com/repos/{owner}/{repo}/releases/latest")
             if data:
                 tag = data.get('tag_name', '')
                 cleaned = self.clean_version_tag(tag)
-                if cleaned:
-                    latest_versions[package] = cleaned
-                    print(f"✓ {cleaned}")
-                else:
-                    print("✗ Invalid version")
+
+            if cleaned:
+                latest_versions[package] = cleaned
+                print(f"✓ {cleaned}")
             else:
-                tags_data = self.get_github_api(f"https://api.github.com/repos/{owner}/{repo}/tags?per_page=20")
-                if tags_data:
-                    found = False
-                    for tag in tags_data:
-                        tag_name = tag.get('name', '')
-                        cleaned = self.clean_version_tag(tag_name)
+                found = False
+                releases = self.get_github_api(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=30")
+                if releases:
+                    for rel in releases:
+                        if rel.get('prerelease') or rel.get('draft'):
+                            continue
+                        cleaned = self.clean_version_tag(rel.get('tag_name', ''))
                         if cleaned:
                             latest_versions[package] = cleaned
                             print(f"✓ {cleaned}")
                             found = True
                             break
-                    if not found:
-                        print("✗ No valid version found")
-                else:
-                    print("✗ Failed")
+                if not found:
+                    tags_data = self.get_github_api(f"https://api.github.com/repos/{owner}/{repo}/tags?per_page=50")
+                    if tags_data:
+                        for tag in tags_data:
+                            tag_name = tag.get('name', '')
+                            cleaned = self.clean_version_tag(tag_name)
+                            if cleaned:
+                                latest_versions[package] = cleaned
+                                print(f"✓ {cleaned}")
+                                found = True
+                                break
+                if not found:
+                    print("✗ No valid version found")
 
             time.sleep(self.api_delay)
 

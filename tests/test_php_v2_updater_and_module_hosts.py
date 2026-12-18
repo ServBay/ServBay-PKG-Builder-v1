@@ -81,6 +81,89 @@ class WindowsPhpV2UpdaterTests(unittest.TestCase):
         upd_wf = (ROOT / ".github/workflows/check-updates-v2-linux-win-arm64.yml").read_text(encoding="utf-8")
         self.assertIn("UPSTREAM_GH_TOKEN", upd_wf)
 
+    def test_series_of_tracks_multi_series_mongodb_redis_ruby(self):
+        self.assertEqual(self.updater.series_of("mongodb", "8.0.40"), "8.0")
+        self.assertEqual(self.updater.series_of("redis", "8.10.5"), "8.10")
+        self.assertEqual(self.updater.series_of("ruby", "3.3.14"), "3.3")
+        self.assertIn("8.0", self.updater.ACTIVE_SERIES["mongodb"])
+        self.assertIn("8.10", self.updater.ACTIVE_SERIES["redis"])
+        self.assertIn("3.3", self.updater.ACTIVE_SERIES["ruby"])
+        self.assertNotIn("5.6", self.updater.ACTIVE_SERIES["php"])
+        self.assertNotIn("13", self.updater.ACTIVE_SERIES["postgresql"])
+
+    def test_select_v2_update_allows_openjdk_3_to_4_part_patch(self):
+        import sys, types
+        sys.modules.setdefault("requests", types.ModuleType("requests"))
+        # Minimal Version shim if packaging isn't installed locally
+        try:
+            import packaging.version  # noqa: F401
+        except ImportError:
+            pkg_mod = types.ModuleType("packaging")
+            ver_mod = types.ModuleType("packaging.version")
+
+            class _Version:
+                def __init__(self, text):
+                    self.text = text
+                    self.release = tuple(int(p) for p in text.split("."))
+
+                def __gt__(self, other):
+                    a = self.release + (0,) * max(0, len(other.release) - len(self.release))
+                    b = other.release + (0,) * max(0, len(self.release) - len(other.release))
+                    return a > b
+
+                def __le__(self, other):
+                    return not (self > other)
+
+                def __str__(self):
+                    return self.text
+
+            ver_mod.Version = _Version
+            pkg_mod.version = ver_mod
+            sys.modules["packaging"] = pkg_mod
+            sys.modules["packaging.version"] = ver_mod
+
+        sel = _load("select_v2_update", "runtime-windows/ci/select_v2_update.py")
+        sha = "a" * 64
+        v1 = [{
+            "name": "openjdk",
+            "versions": [{
+                "os": "Windows", "runtimeVersion": "v1", "arch": "x64",
+                "majorVersion": "11", "latestVersion": "11.0.33.1",
+                "hash": sha, "downloadUrl": "https://dl.servbay.com/windows-packages/x64/openjdk/openjdk-11.0.33.1-windows-x64.7z",
+            }],
+        }]
+        v2 = [{
+            "name": "openjdk",
+            "versions": [{
+                "os": "Windows", "runtimeVersion": "v2", "arch": "x86_64",
+                "majorVersion": "11", "latestVersion": "11.0.33",
+                "hash": sha, "downloadUrl": "https://dl-v2.servbay.com/Windows/packages/x86_64/openjdk/openjdk-11.0.33-windows-x86_64.7z",
+            }],
+        }]
+        pending = sel.select_update(v1, v2, package_name="openjdk", major="11")
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["version"], "11.0.33.1")
+
+        # 5-part Zulu tuple must still be rejected
+        v1_five = [{
+            "name": "openjdk",
+            "versions": [{
+                "os": "Windows", "runtimeVersion": "v1", "arch": "x64",
+                "majorVersion": "17", "latestVersion": "17.0.21.0.3",
+                "hash": sha, "downloadUrl": "https://dl.servbay.com/windows-packages/x64/openjdk/openjdk-17.0.21.0.3-windows-x64.7z",
+            }],
+        }]
+        v2_three = [{
+            "name": "openjdk",
+            "versions": [{
+                "os": "Windows", "runtimeVersion": "v2", "arch": "x86_64",
+                "majorVersion": "17", "latestVersion": "17.0.21",
+                "hash": sha, "downloadUrl": "https://dl-v2.servbay.com/Windows/packages/x86_64/openjdk/openjdk-17.0.21-windows-x86_64.7z",
+            }],
+        }]
+        with self.assertRaisesRegex(ValueError, "OpenJDK version representations"):
+            sel.select_update(v1_five, v2_three, package_name="openjdk", major="17")
+
 
 class ModulePipelineStaleBaseTests(unittest.TestCase):
     @classmethod

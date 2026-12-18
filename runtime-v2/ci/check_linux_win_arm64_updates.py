@@ -65,6 +65,7 @@ ACTIVE_SERIES = {
     "composer": {"2", "2.2"},
     "postgresql": {"14", "15", "16", "17", "18"},
     "mariadb": {"10.11", "11.4", "11.8", "12.3", "13.1"},
+    "mongodb": {"7.0", "8.0", "8.2", "8.3"},
     "mysql": {"8.0", "8.4", "9.7"},
     "node": {"20", "22", "24", "25", "26"},
     "go": {"1.25", "1.26", "1.27"},
@@ -72,6 +73,8 @@ ACTIVE_SERIES = {
     "openjdk": {"11", "17", "21", "25", "27"},
     "python": {"3.11", "3.12", "3.13", "3.14", "3.15"},
     "php": {"7.0", "7.1", "7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"},
+    "redis": {"6.2", "7.0", "7.2", "7.4", "8.0", "8.2", "8.4", "8.6", "8.8", "8.10", "8.12"},
+    "ruby": {"3.3", "3.4", "4.0"},
 }
 
 WIN_X64_PG_SERIES = {"14", "15", "16", "17", "18"}
@@ -97,7 +100,7 @@ def series_of(pkg: str, ver: str) -> str:
     parts = ver.split(".")
     if pkg in ("postgresql", "node", "dotnetsdk", "openjdk"):
         return parts[0]
-    if pkg in ("mariadb", "mysql", "go", "python", "php"):
+    if pkg in ("mariadb", "mongodb", "mysql", "go", "python", "php", "redis", "ruby"):
         return ".".join(parts[:2])
     if pkg == "composer":
         return "2.2" if ver.startswith("2.2.") else "2"
@@ -109,7 +112,7 @@ def series_of(pkg: str, ver: str) -> str:
 def normalize_api_major(pkg: str, api_major: str, ver: str) -> str:
     if pkg == "dotnetsdk" and api_major.endswith(".0"):
         return api_major[:-2]
-    if pkg in ("postgresql", "node", "openjdk", "mariadb", "mysql", "go", "python", "php", "composer", "adminer"):
+    if pkg in ("postgresql", "node", "openjdk", "mariadb", "mongodb", "mysql", "go", "python", "php", "redis", "ruby", "composer", "adminer"):
         return series_of(pkg, ver)
     return "latest"
 
@@ -674,7 +677,10 @@ def main() -> int:
         print("=== Checking Linux v2 Dual-Arch Modules ===", flush=True)
         recipe_to_mod = {"phpredis": "redis", "pgvector": "vector"}
         for host_type, ext_group in (("postgresql", "pgsql-ext"), ("php", "php-ext")):
+            active_host_series = ACTIVE_SERIES.get(host_type, set())
             for ser, mods in sorted(modules_cfg.get("hosts", {}).get(host_type, {}).items()):
+                if active_host_series and ser not in active_host_series:
+                    continue
                 hrow_x = lin_x64.get((host_type, ser))
                 hrow_a = lin_arm.get((host_type, ser))
                 if not (hrow_x and hrow_a):
@@ -769,9 +775,12 @@ def main() -> int:
             # Only auto-upgrade series that already exist in v2 (or single-series packages)
             if not row2 and pkg in ("go", "mariadb", "mongodb", "mysql", "node", "openjdk", "python", "ruby"):
                 continue
-            # select_v2_update.py rejects openjdk when release tuple lengths diverge
+            # select_v2_update.py allows 3-part -> 4-part OpenJDK patch releases (e.g. 11.0.33 -> 11.0.33.1)
+            # while still rejecting ambiguous/5-part tuple divergences (e.g. 17.0.21.0.3)
             if pkg == "openjdk" and row2:
-                if len(v1_ver.split(".")) != len(str(row2["latestVersion"]).split(".")):
+                v1_len = len(v1_ver.split("."))
+                v2_len = len(str(row2["latestVersion"]).split("."))
+                if v1_len != v2_len and not (v2_len == 3 and v1_len == 4):
                     print(f"[SKIP-JDK-TUPLE] win-x64 openjdk {ser}: v1={v1_ver} vs v2={row2['latestVersion']}", flush=True)
                     continue
             if not can_dispatch(track_used, per_track_cap):

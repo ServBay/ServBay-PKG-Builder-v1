@@ -859,7 +859,7 @@ class PackageUpdater:
                     latest_sdk = release.get('latest-sdk', '')
 
                     if channel and latest_sdk:
-                        if self.runtime_version == "v2" and re.fullmatch(r"\d+\.\d+", channel):
+                        if re.fullmatch(r"\d+\.\d+", channel):
                             versions[f"dotnetsdk_{channel}"] = latest_sdk
                             continue
                         # Map channel to version series

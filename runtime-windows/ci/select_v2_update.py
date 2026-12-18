@@ -122,7 +122,15 @@ def select_update(v1_packages, v2_packages, *, package_name, major="", build_rev
         source_version = Version(row["version"])
         target_version = targets.get(series)
         if target_version is not None:
-            if package_name == "openjdk" and len(source_version.release) != len(target_version.release):
+            if (
+                package_name == "openjdk"
+                and len(source_version.release) != len(target_version.release)
+                and not (
+                    len(target_version.release) == 3
+                    and len(source_version.release) == 4
+                    and source_version > target_version
+                )
+            ):
                 raise ValueError(
                     "OpenJDK version representations require source verification "
                     f"({row['version']} vs {target_version}); no update plan was generated")
