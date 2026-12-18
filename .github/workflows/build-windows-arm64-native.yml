@@ -271,6 +271,15 @@ jobs:
           }
           elseif ($env:PKG_NAME -eq "mysql" -and $env:PKG_VERSION -match '^5\.') {
             # UTM-verified native Windows ARM64 recipes for legacy MySQL 5.1 / 5.5 / 5.6 / 5.7
+            # MySQL 5.x requires CMake 3.31.x (CMake 4.x removed CMP0007/CMP0018/CMP0022/CMP0026/CMP0045 OLD)
+            $cmake331Zip = Join-Path $PWD "work\cmake-3.31.6-windows-arm64.zip"
+            $cmake331Dir = Join-Path $PWD "work\cmake331"
+            New-Item -ItemType Directory -Force -Path $cmake331Dir | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-arm64.zip" -OutFile $cmake331Zip
+            Expand-Archive -LiteralPath $cmake331Zip -DestinationPath $cmake331Dir -Force
+            $cmake331Bin = (Get-ChildItem -Path $cmake331Dir -Directory | Select-Object -First 1).FullName + "\bin"
+            $env:PATH = "$cmake331Bin;$env:PATH"
+            & "$cmake331Bin\cmake.exe" --version
             $sslRoot = ""
             if ($env:PKG_VERSION -match '^5\.[67]\.') {
               # MySQL 5.6 / 5.7 require OpenSSL 1.1.x; build native ARM64 OpenSSL 1.1.1w
@@ -420,9 +429,10 @@ jobs:
             $preCfg51 = if ($env:PKG_VERSION -like "5.1.*") { "cd /d `"$src`"`r`ncscript //nologo win\configure.js WITH_INNOBASE_STORAGE_ENGINE WITH_PARTITION_STORAGE_ENGINE || exit /b 1" } else { "" }
             $cfgCmd = @"
             call "$env:VCVARSALL" arm64
+            set PATH=$cmake331Bin;%PATH%
             $sslPathLine
             $preCfg51
-            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /W3 /GR /EHsc /FIfunctional /D_HAS_AUTO_PTR_ETC=1 /std:c++14" $extra5xArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" || exit /b 1
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /W3 /GR /EHsc /FIfunctional /D_HAS_AUTO_PTR_ETC=1 /std:c++14" $extra5xArgs || exit /b 1
           "@
             Set-Content -Path "work\cfg5x.cmd" -Value $cfgCmd -Encoding ascii; cmd.exe /c "work\cfg5x.cmd"
             if ($LASTEXITCODE -ne 0) { throw "MySQL 5.x ARM64 configure failed" }
