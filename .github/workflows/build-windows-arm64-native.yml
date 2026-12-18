@@ -385,13 +385,18 @@ jobs:
                       t = "#if defined(_M_ARM64) && !defined(BOOST_LITTLE_ENDIAN)\n# define BOOST_LITTLE_ENDIAN\n# define BOOST_BYTE_ORDER 1234\n#endif\n" + t
                       de.write_text(t, encoding="utf-8")
 
-          # 5. MySQL 5.6: opt_explain.cc needs my_global.h first for MSVC UCRT log2/math macros
+          # 5. MySQL 5.6: opt_explain.cc needs my_global.h first; handler.cc must not redefine MSVC intrinsic log2()
           if ver.startswith("5.6."):
               oe = src / "sql/opt_explain.cc"
               if oe.is_file():
                   t = oe.read_text(encoding="utf-8", errors="ignore")
                   if not t.startswith('#include "my_global.h"'):
                       oe.write_text('#include "my_global.h"\n' + t, encoding="utf-8")
+              hc = src / "sql/handler.cc"
+              if hc.is_file():
+                  t = hc.read_text(encoding="utf-8", errors="ignore")
+                  if "#ifndef HAVE_LOG2" in t and "_MSC_VER < 1800" not in t:
+                      hc.write_text(t.replace("#ifndef HAVE_LOG2", "#if !defined(HAVE_LOG2) && (!defined(_MSC_VER) || _MSC_VER < 1800)", 1), encoding="utf-8")
 
           # 6. MySQL 5.1 UCRT / VS2015+ patches
           if ver.startswith("5.1."):
@@ -457,10 +462,20 @@ jobs:
               & "$bld\sql\gen_lex_hash.exe" | Set-Content -Path "$src\sql\lex_hash.h" -Encoding ascii
               Copy-Item "$src\sql\lex_hash.h" "$bld\sql\lex_hash.h" -Force
               Copy-Item "$src\sql\sql_yacc.yy" "$bld\sql\sql_yacc.yy" -Force
-              if (Test-Path "$bld\sql\sql_yacc.cc") { (Get-Item "$bld\sql\sql_yacc.cc").LastWriteTime = Get-Date }
-              if (Test-Path "$bld\sql\sql_yacc.h") { (Get-Item "$bld\sql\sql_yacc.h").LastWriteTime = Get-Date }
-              if (Test-Path "$src\sql\sql_yacc.cc") { (Get-Item "$src\sql\sql_yacc.cc").LastWriteTime = Get-Date }
-              if (Test-Path "$src\sql\sql_yacc.h") { (Get-Item "$src\sql\sql_yacc.h").LastWriteTime = Get-Date }
+              $past = (Get-Date).AddMinutes(-10)
+              $future = (Get-Date).AddMinutes(10)
+              if (Test-Path "$src\sql\sql_yacc.yy") { (Get-Item "$src\sql\sql_yacc.yy").LastWriteTime = $past }
+              if (Test-Path "$bld\sql\sql_yacc.yy") { (Get-Item "$bld\sql\sql_yacc.yy").LastWriteTime = $past }
+              if (Test-Path "$bld\sql\sql_yacc.cc") { (Get-Item "$bld\sql\sql_yacc.cc").LastWriteTime = $future }
+              if (Test-Path "$bld\sql\sql_yacc.h") { (Get-Item "$bld\sql\sql_yacc.h").LastWriteTime = $future }
+              if (Test-Path "$src\sql\sql_yacc.cc") { (Get-Item "$src\sql\sql_yacc.cc").LastWriteTime = $future }
+              if (Test-Path "$src\sql\sql_yacc.h") { (Get-Item "$src\sql\sql_yacc.h").LastWriteTime = $future }
+              # Neutralize bison rule in build.ninja so Ninja keeps tarball's pre-generated sql_yacc.cc/.h
+              if (Test-Path $bn) {
+                $bnt51 = [System.IO.File]::ReadAllText($bn)
+                $bnt51 = [regex]::Replace($bnt51, 'bison\s+-y\s+-p\s+MYSQL[^\r\n"]*', 'echo using pre-generated sql_yacc')
+                [System.IO.File]::WriteAllText($bn, $bnt51)
+              }
               $bld51Cmd = @"
               call "$env:VCVARSALL" arm64
               cmake --build "$bld" --target mysqld mysql mysqladmin mysqldump mysqlcheck mysqlimport mysqlshow mysqlbinlog myisamchk myisampack --parallel || exit /b 1
