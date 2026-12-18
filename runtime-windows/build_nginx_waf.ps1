@@ -95,7 +95,25 @@ if (-not (Test-Path $modsecNginxDir)) {
     if ($LASTEXITCODE -ne 0) { throw "git clone ModSecurity-nginx failed" }
 }
 
-# 3. Build libModSecurity.dll via Conan 2 + CMake
+# 3. Ensure CMake 3.31.6 (CMake 4.x removed CMP0026 OLD policy required by Conan yajl/2.1.0)
+$cmakeVer = "3.31.6"
+$cmakePkgArch = if ($TargetArch -eq "arm64") { "windows-arm64" } else { "windows-x86_64" }
+$cmakeDir = Join-Path $WorkDir "cmake-${cmakeVer}"
+$cmakeBinDir = Join-Path $cmakeDir "bin"
+if (-not (Test-Path (Join-Path $cmakeBinDir "cmake.exe"))) {
+    Write-Host "==> Downloading portable CMake ${cmakeVer} (${cmakePkgArch}) for Conan/yajl compatibility..."
+    $cmakeZip = Join-Path $WorkDir "cmake-${cmakeVer}-${cmakePkgArch}.zip"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Kitware/CMake/releases/download/v${cmakeVer}/cmake-${cmakeVer}-${cmakePkgArch}.zip" -OutFile $cmakeZip
+    $cmakeExtract = Join-Path $WorkDir "cmake-extract"
+    if (Test-Path $cmakeExtract) { Remove-Item -Recurse -Force $cmakeExtract }
+    Expand-Archive -Path $cmakeZip -DestinationPath $cmakeExtract -Force
+    $sub = Get-ChildItem $cmakeExtract -Directory | Select-Object -First 1
+    if (Test-Path $cmakeDir) { Remove-Item -Recurse -Force $cmakeDir }
+    Move-Item $sub.FullName $cmakeDir -Force
+    Remove-Item -Recurse -Force $cmakeExtract, $cmakeZip -ErrorAction SilentlyContinue
+}
+
+# 3.5. Build libModSecurity.dll via Conan 2 + CMake
 $modsecWin32Dir = Join-Path $modsecDir "build\win32"
 $modsecBuildDir = Join-Path $modsecWin32Dir "build"
 $modsecReleaseDir = Join-Path $modsecBuildDir "Release"
@@ -103,6 +121,8 @@ $modsecReleaseDir = Join-Path $modsecBuildDir "Release"
 $buildModsecCmd = @"
 @echo off
 call "$VcvarsAll" $vcvarsArch || exit /b 1
+set "PATH=$cmakeBinDir;%PATH%"
+cmake --version || exit /b 1
 conan --version || exit /b 1
 conan profile detect --force || exit /b 1
 cd /d "$modsecWin32Dir" || exit /b 1
