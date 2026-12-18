@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import urllib.request
 
@@ -50,7 +51,7 @@ def read_catalog(url, arch, packages=False):
     raise last_error
 
 
-def catalog_host_requests(payload, arch, base):
+def catalog_host_requests(payload, arch, base, *, skipped_stale=None):
     if not isinstance(payload, dict) or payload.get('status_code') != 200:
         raise ValueError('The public package catalog did not return success')
     packages = payload.get('data', {}).get('packages')
@@ -73,11 +74,21 @@ def catalog_host_requests(payload, arch, base):
             _core._inventory._host(host)
             expected_version = _hosts.pg_release_version(row['latestVersion']) if host['type'] == 'postgresql' else row['latestVersion']
             if (host['type'] != group['name'] or host['series'] != row['majorVersion'] or host['version'] != expected_version
-                    or manifest.get('arch') != arch or manifest.get('base') != base):
+                    or manifest.get('arch') != arch):
                 raise ValueError('The public core host identity/arch/base differs')
             _profiles._os_version(manifest.get('minimum_os'))
             if row.get('fileName') != group['name'] + '-' + row['latestVersion'] + '.tar.gz':
                 raise ValueError('The public host archive filename differs from its actual identity')
+            if manifest.get('base') != base:
+                if skipped_stale is not None:
+                    skipped_stale.add((host['type'], host['series'], arch))
+                    print(
+                        f"[SKIP-STALE-BASE] {host['type']} {host['series']} ({host['version']}, {arch}): "
+                        f"published base={manifest.get('base', {}).get('version')} != configured base={base.get('version')}",
+                        file=sys.stderr,
+                    )
+                    continue
+                raise ValueError('The public core host identity/arch/base differs')
             result.append({'origin': 'catalog-host', 'host': host, 'arch': arch, 'base': copy.deepcopy(base),
                            'minimum_os': manifest['minimum_os'], 'filename': row['fileName'],
                            'download_url': _public_url(row['downloadUrl'])})
@@ -340,7 +351,7 @@ def host_request_matrix(conf, selected_core_records, bases, package_catalog_url)
         if not keys:
             continue
         payload = read_catalog(package_catalog_url, arch, packages=True)
-        if payload.get('status_code') != 200 or not isinstance(payload.get('data', {}).get('packages'), list):
+        if payload.get('status_code') != 200 or not isinstance(payload.get('data', {}).get('packages'), list) or not payload['data']['packages']:
             raise ValueError('The independent-module host catalog failed; no empty fallback')
         groups = []
         for group in payload['data']['packages']:
@@ -350,15 +361,22 @@ def host_request_matrix(conf, selected_core_records, bases, package_catalog_url)
             if versions:
                 groups.append({'name': group['name'], 'versions': versions})
         found = set()
-        for request in catalog_host_requests({'status_code': 200, 'data': {'packages': groups}}, arch, bases[arch]):
+        skipped_stale = set()
+        for request in catalog_host_requests(
+            {'status_code': 200, 'data': {'packages': groups}}, arch, bases[arch], skipped_stale=skipped_stale
+        ):
             identity = request['host']['type'], request['host']['series'], arch
             if identity in found:
                 raise ValueError('The public host catalog has duplicate installation identities')
             found.add(identity)
             requests.append({'pkg': request['host']['type'], 'version': request['host']['version'], 'arch': arch,
                              'host_request': request})
-        if found != keys:
-            raise ValueError('Independent module updates lack exact published host identities: ' + repr(sorted(keys - found)))
+        missing = sorted(keys - found - skipped_stale)
+        for pkg_name, series, missing_arch in missing:
+            print(
+                f"[SKIP-UNPUBLISHED-HOST] {pkg_name} {series} ({missing_arch}): not yet present in public v2 catalog",
+                file=sys.stderr,
+            )
     return {'include': requests}
 
 

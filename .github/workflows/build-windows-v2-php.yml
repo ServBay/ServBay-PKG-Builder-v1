@@ -269,6 +269,38 @@ jobs:
           path: php-v2-output/${{ steps.php.outputs.module_16 }}/*
           if-no-files-found: error
           retention-days: 14
+      - name: Export verified module_17
+        if: steps.php.outputs.module_17 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.php.outputs.module_17 }}
+          path: php-v2-output/${{ steps.php.outputs.module_17 }}/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Export verified module_18
+        if: steps.php.outputs.module_18 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.php.outputs.module_18 }}
+          path: php-v2-output/${{ steps.php.outputs.module_18 }}/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Export verified module_19
+        if: steps.php.outputs.module_19 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.php.outputs.module_19 }}
+          path: php-v2-output/${{ steps.php.outputs.module_19 }}/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Export verified module_20
+        if: steps.php.outputs.module_20 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.php.outputs.module_20 }}
+          path: php-v2-output/${{ steps.php.outputs.module_20 }}/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Export verified formal ZIP and native evidence
         uses: actions/upload-artifact@v4
         with:

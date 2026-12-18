@@ -76,6 +76,11 @@ ACTIVE_SERIES = {
 
 WIN_X64_PG_SERIES = {"14", "15", "16", "17", "18"}
 
+# Windows v2 PHP (x64 + arm64) via ServBay/PHP-Windows-Portable -> build-windows-v2-php.yml
+PHP_PORTABLE_REPO = "ServBay/PHP-Windows-Portable"
+PHP_PORTABLE_COLLECTOR_REF = "5f30d8e7fa7bc6448013919a37a2c65ee95051af"
+WIN_PHP_ACTIVE_SERIES = ("8.2", "8.3", "8.4", "8.5", "8.6")
+
 
 def version_key(ver: str):
     parts = re.findall(r"\d+|[A-Za-z]+", str(ver))
@@ -464,8 +469,129 @@ def gh_dispatch(repo: str, workflow: str, fields: dict[str, str], dry_run: bool,
     cmd = ["gh", "workflow", "run", workflow, "-R", repo, "--ref", ref]
     for k, v in fields.items():
         cmd.extend(["-f", f"{k}={v}"])
+    env = None
+    if repo != BUILDER_REPO:
+        upstream_tok = os.environ.get("UPSTREAM_GH_TOKEN") or os.environ.get("GH_TOKEN")
+        if upstream_tok:
+            env = dict(os.environ)
+            env["GH_TOKEN"] = upstream_tok
     print(f"[DISPATCH] {label}", flush=True)
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, env=env)
+
+
+def win_php_toolset(series: str, arch: str) -> str:
+    major_minor = tuple(int(p) for p in series.split(".")[:2])
+    if major_minor >= (8, 6):
+        return "vs18"
+    if arch == "arm64" or major_minor >= (8, 4):
+        return "vs17"
+    return "vs16"
+
+
+def fetch_win_php_extensions(api_arch: str) -> list[dict]:
+    url = (
+        f"{EXTENSION_API}?runtime_version=v2&os=windows&arch={urllib.parse.quote(api_arch)}"
+        "&type=php-ext"
+    )
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.load(resp)
+    return data.get("data", {}).get("extensions", [])
+
+
+def next_win_php_module_revision(api_arch: str, series: str, ext_rows: list[dict]) -> int:
+    max_rev = -1
+    for row in ext_rows:
+        host_ser = str(row.get("hostVersion") or row.get("majorVersion") or "")
+        if host_ser == series:
+            try:
+                rev = int(row.get("buildRevision", 0))
+            except (TypeError, ValueError):
+                rev = 0
+            if rev > max_rev:
+                max_rev = rev
+    min_rev = 1 if api_arch == "x86_64" else 0
+    return max(max_rev + 1, min_rev)
+
+
+def _gh_api_json(endpoint: str, *, use_upstream_token: bool = False) -> dict:
+    env = None
+    if use_upstream_token:
+        tok = os.environ.get("UPSTREAM_GH_TOKEN") or os.environ.get("GH_TOKEN")
+        if tok:
+            env = dict(os.environ)
+            env["GH_TOKEN"] = tok
+    out = subprocess.check_output(["gh", "api", endpoint], text=True, env=env)
+    return json.loads(out)
+
+
+def find_php_portable_run(version: str, arch: str, cache: dict) -> dict | None:
+    if "runs" not in cache:
+        data = _gh_api_json(
+            f"repos/{PHP_PORTABLE_REPO}/actions/workflows/build.yml/runs?per_page=50",
+            use_upstream_token=True,
+        )
+        cache["runs"] = data.get("workflow_runs", [])
+        cache["artifacts"] = {}
+    core_name = f"php-build-artifacts-{arch}-nts"
+    ext_suffix = f"-{version}-{arch}-nts"
+    for run in cache["runs"]:
+        if (
+            run.get("status") != "completed"
+            or run.get("conclusion") != "success"
+            or run.get("event") != "workflow_dispatch"
+        ):
+            continue
+        rid = run["id"]
+        if rid not in cache["artifacts"]:
+            adata = _gh_api_json(
+                f"repos/{PHP_PORTABLE_REPO}/actions/runs/{rid}/artifacts?per_page=100",
+                use_upstream_token=True,
+            )
+            cache["artifacts"][rid] = adata.get("artifacts", [])
+        arts = cache["artifacts"][rid]
+        has_core = False
+        has_ext = False
+        for art in arts:
+            if art.get("expired") is not False or art.get("size_in_bytes", 0) <= 0:
+                continue
+            wr = art.get("workflow_run") or {}
+            if wr.get("id") != rid or wr.get("head_sha") != run.get("head_sha"):
+                continue
+            name = art.get("name", "")
+            if name == core_name:
+                has_core = True
+            elif name.startswith("extension-") and name.endswith(ext_suffix):
+                has_ext = True
+        if has_core and has_ext:
+            return {
+                "id": rid,
+                "run_attempt": int(run.get("run_attempt", 1)),
+                "head_sha": str(run["head_sha"]),
+            }
+    return None
+
+
+def dispatch_php_portable_build(version: str, arch: str, dry_run: bool) -> None:
+    if re.search(r"(alpha|beta|rc)\d*$", version, re.IGNORECASE):
+        fields = {
+            "version_type": "testing",
+            "testing_tag": f"php-{version}",
+            "arch": arch,
+            "thread_safe": "nts",
+            "build_extensions": "true",
+            "create_release": "true",
+        }
+    else:
+        fields = {
+            "version_type": "stable",
+            "stable_version": version,
+            "arch": arch,
+            "thread_safe": "nts",
+            "build_extensions": "true",
+            "create_release": "true",
+        }
+    gh_dispatch(PHP_PORTABLE_REPO, "build.yml", fields, dry_run)
 
 
 def is_live_at_least(catalog: dict[tuple[str, str], dict], pkg: str, ser: str, ver: str) -> bool:
@@ -618,6 +744,7 @@ def main() -> int:
         win_v2_arm = fetch_package_catalog("windows", "arm64", "v2")
 
     caddy_dispatched = False
+    php_portable_cache: dict = {}
     if args.scope in ("all", "windows-x64"):
         track_used = 0
         print("=== Checking Windows x64 v2 Ordinary Packages (v1 -> v2 incremental) ===", flush=True)
@@ -686,6 +813,42 @@ def main() -> int:
                 except Exception as exc:
                     print(f"[WARN] win caddy {caddy_ver} error: {exc}", flush=True)
                     errors += 1
+
+        # Windows x64 PHP (ServBay/PHP-Windows-Portable -> build-windows-v2-php.yml)
+        print("=== Checking Windows x64 v2 PHP ===", flush=True)
+        win_x64_php_exts: list[dict] | None = None
+        for ser in WIN_PHP_ACTIVE_SERIES:
+            ver = desired.get("php", {}).get(ser)
+            if not ver or is_live_at_least(win_v2_x64, "php", ser, ver):
+                continue
+            if not can_dispatch(track_used, per_track_cap):
+                print(f"[LIMIT] deferring win-x64 php {ver}", flush=True)
+                continue
+            try:
+                upstream_run = find_php_portable_run(ver, "x64", php_portable_cache)
+                if upstream_run:
+                    if win_x64_php_exts is None:
+                        win_x64_php_exts = fetch_win_php_extensions("x86_64")
+                    mod_rev = next_win_php_module_revision("x86_64", ser, win_x64_php_exts)
+                    gh_dispatch(BUILDER_REPO, "build-windows-v2-php.yml", {
+                        "core_revision": "0",
+                        "module_revision": str(mod_rev),
+                        "arch": "x64",
+                        "version": ver,
+                        "source_run_id": str(upstream_run["id"]),
+                        "source_attempt": str(upstream_run["run_attempt"]),
+                        "producer_ref": upstream_run["head_sha"],
+                        "collector_ref": PHP_PORTABLE_COLLECTOR_REF,
+                        "toolset": win_php_toolset(ser, "x64"),
+                        "auto_publish": "true",
+                    }, args.dry_run)
+                else:
+                    dispatch_php_portable_build(ver, "x64", args.dry_run)
+                dispatched += 1
+                track_used += 1
+            except Exception as exc:
+                print(f"[WARN] win-x64 php {ver} error: {exc}", flush=True)
+                errors += 1
 
         # Windows x64 PostgreSQL (EDB binaries)
         print("=== Checking Windows x64 v2 PostgreSQL ===", flush=True)
@@ -829,6 +992,41 @@ def main() -> int:
                 except Exception as exc:
                     print(f"[WARN] win-arm64 {pkg} {ver} error: {exc}", flush=True)
                     errors += 1
+
+        print("=== Checking Windows ARM64 v2 PHP ===", flush=True)
+        win_arm_php_exts: list[dict] | None = None
+        for ser in WIN_PHP_ACTIVE_SERIES:
+            ver = desired.get("php", {}).get(ser)
+            if not ver or is_live_at_least(win_v2_arm, "php", ser, ver):
+                continue
+            if not can_dispatch(track_used, per_track_cap):
+                print(f"[LIMIT] deferring win-arm64 php {ver}", flush=True)
+                continue
+            try:
+                upstream_run = find_php_portable_run(ver, "arm64", php_portable_cache)
+                if upstream_run:
+                    if win_arm_php_exts is None:
+                        win_arm_php_exts = fetch_win_php_extensions("arm64")
+                    mod_rev = next_win_php_module_revision("arm64", ser, win_arm_php_exts)
+                    gh_dispatch(BUILDER_REPO, "build-windows-v2-php.yml", {
+                        "core_revision": "0",
+                        "module_revision": str(mod_rev),
+                        "arch": "arm64",
+                        "version": ver,
+                        "source_run_id": str(upstream_run["id"]),
+                        "source_attempt": str(upstream_run["run_attempt"]),
+                        "producer_ref": upstream_run["head_sha"],
+                        "collector_ref": PHP_PORTABLE_COLLECTOR_REF,
+                        "toolset": win_php_toolset(ser, "arm64"),
+                        "auto_publish": "true",
+                    }, args.dry_run)
+                else:
+                    dispatch_php_portable_build(ver, "arm64", args.dry_run)
+                dispatched += 1
+                track_used += 1
+            except Exception as exc:
+                print(f"[WARN] win-arm64 php {ver} error: {exc}", flush=True)
+                errors += 1
 
         print("=== Checking Windows ARM64 v2 pgvector ===", flush=True)
         pg_mods = modules_cfg.get("hosts", {}).get("postgresql", {})

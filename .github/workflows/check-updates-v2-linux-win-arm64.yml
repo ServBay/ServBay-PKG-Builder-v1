@@ -46,6 +46,7 @@ jobs:
       - name: Check live v2 catalogs and dispatch missing/updated builds
         env:
           GH_TOKEN: ${{ github.token }}
+          UPSTREAM_GH_TOKEN: ${{ secrets.UPSTREAM_DISPATCH_PAT || github.token }}
           BASE_V2_DOWNLOAD_URL: ${{ vars.BASE_V2_DOWNLOAD_URL || 'https://dl-v2.servbay.com' }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_SCOPE: ${{ inputs.scope || 'all' }}
