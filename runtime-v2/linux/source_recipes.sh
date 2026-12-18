@@ -120,7 +120,6 @@ PY
 
 build_nginx() {
   cd "${SRC_DIR}"
-  mkdir -p "${SERVBAY_ROOT}/etc/nginx" "${SERVBAY_ROOT}/log/nginx" "${SERVBAY_ROOT}/tmp/pids" "${SERVBAY_ROOT}/tmp/nginx"
   ./configure \
     --prefix="${DEST}" \
     --conf-path="${SERVBAY_ROOT}/etc/nginx/nginx.conf" \
@@ -163,7 +162,17 @@ build_nginx() {
     --with-cc-opt="${CFLAGS}" \
     --with-ld-opt="${LDFLAGS}"
   make -j"${JOBS}"
-  make install
+  # /opt/servbay is mounted :ro in CI containers; install via DESTDIR so nginx's
+  # compiled-in /opt/servbay/{etc,log,tmp} paths stay intact without writing to :ro mount.
+  local ng_stage="/tmp/servbay-nginx-install"
+  rm -rf "${ng_stage}"
+  make DESTDIR="${ng_stage}" install
+  cp -a "${ng_stage}${DEST}/." "${DEST}/"
+  if [[ -d "${ng_stage}${SERVBAY_ROOT}/etc/nginx" ]]; then
+    mkdir -p "${DEST}/conf"
+    cp -a "${ng_stage}${SERVBAY_ROOT}/etc/nginx/." "${DEST}/conf/"
+  fi
+  rm -rf "${ng_stage}"
 }
 
 build_redis() {
@@ -405,7 +414,6 @@ RUBY_OS_EOF
 
 build_apache() {
   cd "${SRC_DIR}"
-  mkdir -p "${SERVBAY_ROOT}/etc/apache" "${SERVBAY_ROOT}/var" "${SERVBAY_ROOT}/tmp/pids"
   ./configure \
     --prefix="${DEST}" \
     --sbindir="${DEST}/sbin" \
@@ -452,7 +460,15 @@ build_apache() {
     --with-jansson="${COMMON}" \
     --with-libxml2="${COMMON}"
   make -j"${JOBS}"
-  make install
+  local ap_stage="/tmp/servbay-apache-install"
+  rm -rf "${ap_stage}"
+  make DESTDIR="${ap_stage}" install
+  cp -a "${ap_stage}${DEST}/." "${DEST}/"
+  if [[ -d "${ap_stage}${SERVBAY_ROOT}/etc/apache" ]]; then
+    mkdir -p "${DEST}/conf"
+    cp -a "${ap_stage}${SERVBAY_ROOT}/etc/apache/." "${DEST}/conf/"
+  fi
+  rm -rf "${ap_stage}"
 }
 
 build_postgresql() {
@@ -567,7 +583,6 @@ FT_SHIM
           ./buildconf --force
           python3 -c 'from pathlib import Path; p=Path("configure"); p.write_text(p.read_text().replace("as_fn_error $? \"bison is required to build PHP/Zend when building a GIT checkout!\"", "echo skip"))'
         fi
-        mkdir -p "${SERVBAY_ROOT}/etc/php/${series}/conf.d" "${SERVBAY_ROOT}/var" "${SERVBAY_ROOT}/tmp/socks"
         local p5_args=(
           "--prefix=${DEST}"
           "--sysconfdir=${SERVBAY_ROOT}/etc/php/${series}"
@@ -634,7 +649,9 @@ s = re.sub(r'^EXTRA_LDFLAGS = ', f'EXTRA_LDFLAGS = -L{ssl11}/lib ', s, flags=re.
 p.write_text(s)
 PHP5_MK
         make -j"${JOBS}"
-        make install
+        # /opt/servbay is mounted :ro; override Makefile install dirs after compile so
+        # compiled-in /opt/servbay/{etc,var} paths stay intact while files install into DEST.
+        make sysconfdir="${DEST}/etc" localstatedir="${DEST}/var" install
         mkdir -p "${DEST}/lib"
         cp -L "${ssl11}/lib/libssl.so.1.1" "${ssl11}/lib/libcrypto.so.1.1" "${DEST}/lib/"
         chmod 0755 "${DEST}/lib/libssl.so.1.1" "${DEST}/lib/libcrypto.so.1.1"
@@ -663,7 +680,6 @@ PHP5_MK
     fi
   done
 
-  mkdir -p "${SERVBAY_ROOT}/etc/php/${series}/conf.d" "${SERVBAY_ROOT}/var" "${SERVBAY_ROOT}/tmp/socks"
   local cfg_args=(
     "--prefix=${DEST}"
     "--sysconfdir=${SERVBAY_ROOT}/etc/php/${series}"
@@ -769,7 +785,7 @@ PHP5_MK
   esac
   sed -i 's/-lwebp\b/-lwebpdemux -lwebpmux -lwebp -lsharpyuv -lm -lpthread/g; s/-lzip\b/-lzip -llzma -lzstd -lbz2 -lz/g' Makefile
   make -j"${JOBS}"
-  make install
+  make sysconfdir="${DEST}/etc" localstatedir="${DEST}/var" install
 }
 
 build_mariadb() {
