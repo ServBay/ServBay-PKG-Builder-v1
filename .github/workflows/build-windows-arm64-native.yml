@@ -412,6 +412,8 @@ jobs:
                   t = re.sub(r"(?m)^(#\s*define\s+isnan\b.*)$", "#if _MSC_VER < 1900\n\\1\n#endif", t)
                   if "P_tmpdir" not in t:
                       t += '\n#ifndef P_tmpdir\n#define P_tmpdir "\\\\"\n#endif\n'
+                  if "#define tzname _tzname" not in t:
+                      t += '\n#if defined(_MSC_VER) && _MSC_VER >= 1900 && !defined(tzname)\n#define tzname _tzname\n#endif\n'
                   cw.write_text(t, encoding="utf-8")
               for sf in (src / "strings/strtoll.c", src / "strings/strtoull.c"):
                   if sf.is_file():
