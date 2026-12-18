@@ -44,6 +44,11 @@ on:
         required: false
         default: "vs18"
         type: string
+      extensions_json:
+        description: Optional custom extensions JSON matching upstream PHP-Windows-Portable run
+        required: false
+        default: ""
+        type: string
 
       auto_publish:
         description: "Automatically dispatch ServBay-PKG-Uploader-v1 to publish on success"
@@ -91,6 +96,7 @@ jobs:
           PRODUCER_REF: ${{ inputs.producer_ref || '5f5af83f797ae89a7187ddca87492cf8064d68d7' }}
           COLLECTOR_REF: ${{ inputs.collector_ref || 'b614c80d50c417f22a92a78be2540c750c7559f8' }}
           TOOLSET: ${{ inputs.toolset || 'vs18' }}
+          EXTENSIONS_JSON: ${{ inputs.extensions_json || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $sevenZip = (Get-Command 7z.exe -ErrorAction Stop).Source
@@ -99,6 +105,11 @@ jobs:
             run_id = $env:GITHUB_RUN_ID
             run_attempt = [int]$env:GITHUB_RUN_ATTEMPT
           } | ConvertTo-Json -Compress | Set-Content -Encoding utf8 handoff-producer.json
+          $extArgs = @()
+          if ($env:EXTENSIONS_JSON -and $env:EXTENSIONS_JSON.Trim().Length -gt 0) {
+            Set-Content -Encoding utf8 custom-extensions.json -Value $env:EXTENSIONS_JSON
+            $extArgs = @('--extensions-json-file', 'custom-extensions.json')
+          }
           python -B runtime-windows/ci/php_v2_pipeline.py `
             --portable-source php-portable `
             --producer-source php-producer `
@@ -112,7 +123,8 @@ jobs:
             --collector-commit "$env:COLLECTOR_REF" `
             --toolset "$env:TOOLSET" `
             --seven-zip "$sevenZip" `
-            --output-dir php-v2-output
+            --output-dir php-v2-output `
+            @extArgs
           if ($LASTEXITCODE -ne 0) { throw 'PHP native pipeline failed' }
           Get-Content php-v2-output/handoff-outputs.txt | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - name: Export verified core

@@ -325,7 +325,7 @@ def export_verified(output, build, *, expected_units):
 
 def pipeline(portable, producer, output, module_revision, seven_zip, *, handoff_producer_file,
              core_revision, arch, version, run_id, attempt, producer_commit, collector_commit,
-             toolset, minimum_os):
+             toolset, minimum_os, extensions_json_file=None):
     repacker = load("php_v2_repacker", ROOT / "runtime-windows/repack_php_v2.py")
     handoff_producer = repacker.package_meta._state.validate_producer(json.loads(
         Path(handoff_producer_file).read_text(encoding="utf-8-sig"), object_pairs_hook=repacker._unique_object))
@@ -335,9 +335,12 @@ def pipeline(portable, producer, output, module_revision, seven_zip, *, handoff_
     latest, attempt_obj, artifacts = fetch_upstream_metadata(run_id=run_id, attempt=attempt)
     artifact_name_set = {row.get("name") for row in artifacts}
 
-    # Read the producer configuration from its immutable Git object, not a working copy.
-    ext_file = "extensions.php8.6.json" if version.startswith("8.6") else "extensions.default.json"
-    all_selected = json.loads(run(["git", "-C", producer, "show", producer_commit + ":" + ext_file]))
+    # Read the producer configuration from its immutable Git object (or explicit custom extensions override).
+    if extensions_json_file and Path(extensions_json_file).is_file():
+        all_selected = json.loads(Path(extensions_json_file).read_text(encoding="utf-8-sig"))
+    else:
+        ext_file = "extensions.php8.6.json" if version.startswith("8.6") else "extensions.default.json"
+        all_selected = json.loads(run(["git", "-C", producer, "show", producer_commit + ":" + ext_file]))
     selected = [row for row in all_selected if f"extension-{row['name']}-{version}-{arch}-nts" in artifact_name_set]
     if not selected or len({row["name"] for row in selected}) != len(selected):
         raise ValueError("Producer configuration matched zero or duplicate extension artifacts")
@@ -446,6 +449,7 @@ def main():
     parser.add_argument("--collector-commit", default=DEFAULT_COLLECTOR_COMMIT)
     parser.add_argument("--toolset", default=DEFAULT_TOOLSET)
     parser.add_argument("--minimum-os", default="")
+    parser.add_argument("--extensions-json-file", type=Path, default=None)
     args = parser.parse_args()
     minimum_os = args.minimum_os or ("11.0" if args.arch == "arm64" else "10.0")
     mod_count = pipeline(
@@ -455,6 +459,7 @@ def main():
         run_id=args.source_run_id, attempt=args.source_attempt,
         producer_commit=args.producer_commit, collector_commit=args.collector_commit,
         toolset=args.toolset, minimum_os=minimum_os,
+        extensions_json_file=args.extensions_json_file,
     )
     print(f"Verified {args.version} native {args.arch} core and all {mod_count} modules: {args.output_dir}")
 
