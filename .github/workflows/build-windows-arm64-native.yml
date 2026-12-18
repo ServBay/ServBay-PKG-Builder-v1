@@ -245,8 +245,10 @@ jobs:
               $sslRoot = $ssl11Dst
             }
             $sslArgs = if ($sslRoot) { "-DCMAKE_PREFIX_PATH=`"$sslRoot`" -DWITH_SSL=system -DOPENSSL_ROOT_DIR=`"$sslRoot`"" } else { "-DWITH_SSL=bundled" }
+            $sslPathLine = if ($sslRoot) { "if exist `"$sslRoot\bin`" set PATH=$sslRoot\bin;%PATH%" } else { "" }
             $cmd = @"
             call "$env:VCVARSALL" arm64
+            $sslPathLine
             set CMAKE_POLICY_VERSION_MINIMUM=3.5
             cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" $sslArgs -DPLUGIN_TOKUDB=NO -DPLUGIN_ROCKSDB=NO -DPLUGIN_DUCKDB=NO -DPLUGIN_MROONGA=NO -DPLUGIN_CONNECT=NO -DCONNECT_WITH_ODBC=OFF -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= || exit /b 1
             cmake --build "$bld" --parallel || exit /b 1
@@ -266,6 +268,232 @@ jobs:
             }
             & "$inst\bin\mysqld.exe" --version
             if ($LASTEXITCODE -ne 0) { throw "MariaDB ARM64 mysqld.exe smoke test failed" }
+          }
+          elseif ($env:PKG_NAME -eq "mysql" -and $env:PKG_VERSION -match '^5\.') {
+            # UTM-verified native Windows ARM64 recipes for legacy MySQL 5.1 / 5.5 / 5.6 / 5.7
+            $sslRoot = ""
+            if ($env:PKG_VERSION -match '^5\.[67]\.') {
+              # MySQL 5.6 / 5.7 require OpenSSL 1.1.x; build native ARM64 OpenSSL 1.1.1w
+              $ssl11Src = Join-Path $PWD "work\ssl11-src"
+              $ssl11Dst = Join-Path $PWD "work\ssl11-arm64"
+              $ssl11Tar = Join-Path $PWD "work\openssl-1.1.1w.tar.gz"
+              New-Item -ItemType Directory -Force -Path $ssl11Src, $ssl11Dst | Out-Null
+              Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz" -OutFile $ssl11Tar
+              & tar.exe -xzf $ssl11Tar -C $ssl11Src --strip-components=1
+              $ssl11Cmd = @"
+              call "$env:VCVARSALL" arm64
+              cd /d "$ssl11Src"
+              perl Configure VC-WIN64-ARM no-asm no-tests "--prefix=$ssl11Dst" "--openssldir=$ssl11Dst\ssl" || exit /b 1
+              nmake build_libs || exit /b 1
+              nmake install_sw || exit /b 1
+          "@
+              Set-Content -Path "work\ssl11.cmd" -Value $ssl11Cmd -Encoding ascii; cmd.exe /c "work\ssl11.cmd"
+              if ($LASTEXITCODE -ne 0) { throw "OpenSSL 1.1.1w ARM64 build failed for MySQL 5.x" }
+              $sslRoot = $ssl11Dst
+            }
+            $extra5xArgs = "-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DWITH_ZLIB=bundled -DWITH_UNIT_TESTS=OFF -DINSTALL_MYSQLTESTDIR="
+            if ($sslRoot) {
+              $extra5xArgs += " -DWITH_SSL=`"$sslRoot`""
+            } else {
+              $extra5xArgs += " -DWITH_SSL=bundled"
+            }
+            if ($env:PKG_VERSION -like "5.7.*") {
+              $boostDir = Join-Path $PWD "work\boost159"
+              $boostTar = Join-Path $PWD "work\boost_1_59_0.tar.gz"
+              New-Item -ItemType Directory -Force -Path $boostDir | Out-Null
+              Invoke-WebRequest -UseBasicParsing -Uri "https://archives.boost.io/release/1.59.0/source/boost_1_59_0.tar.gz" -OutFile $boostTar
+              & tar.exe -xzf $boostTar -C $boostDir
+              $extra5xArgs += " -DWITH_BOOST=`"$boostDir\boost_1_59_0`" -DENABLE_DTRACE=OFF"
+            }
+            $mysql5xPatch = @'
+          import re, sys
+          from pathlib import Path
+          src = Path(sys.argv[1])
+          ver = sys.argv[2]
+          work_root = src.parent
+
+          # 1. mysys/stacktrace.c: _M_ARM64 register context
+          st = src / "mysys/stacktrace.c"
+          if st.is_file():
+              t = st.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "frame.AddrStack.Offset= context.Rsp;" in t:
+                  rep = (
+                      "  frame.AddrStack.Offset= context.Rsp;\n"
+                      "#elif (defined _M_ARM64)\n"
+                      "  machine = IMAGE_FILE_MACHINE_ARM64;\n"
+                      "  frame.AddrFrame.Offset= context.Fp;\n"
+                      "  frame.AddrPC.Offset=    context.Pc;\n"
+                      "  frame.AddrStack.Offset= context.Sp;\n"
+                      "#else"
+                  )
+                  t = t.replace("  frame.AddrStack.Offset= context.Rsp;\r\n#else", rep).replace("  frame.AddrStack.Offset= context.Rsp;\n#else", rep)
+                  st.write_text(t, encoding="utf-8")
+
+          # 2. mysys/my_rdtsc.c: ARM64_CNTVCT instead of x86 __rdtsc()
+          rd = src / "mysys/my_rdtsc.c"
+          if rd.is_file():
+              t = rd.read_text(encoding="utf-8", errors="ignore")
+              if "_M_ARM64" not in t and "return __rdtsc();" in t:
+                  t = t.replace(
+                      "return __rdtsc();",
+                      "#ifdef _M_ARM64\n  return _ReadStatusReg(ARM64_CNTVCT);\n#else\n  return __rdtsc();\n#endif"
+                  )
+                  rd.write_text(t, encoding="utf-8")
+
+          # 3. InnoDB memory barrier: os0atomic.h (5.7) & os0sync.h (5.6)
+          for rel in ("storage/innobase/include/os0atomic.h", "storage/innobase/include/os0sync.h"):
+              fp = src / rel
+              if fp.is_file():
+                  t = fp.read_text(encoding="utf-8", errors="ignore")
+                  if "_M_ARM64" not in t and "#elif defined(HAVE_WINDOWS_MM_FENCE) && defined(_WIN64)" in t:
+                      arm = (
+                          "#elif defined(_M_ARM64)\n"
+                          "# define HAVE_MEMORY_BARRIER\n"
+                          "# include <intrin.h>\n"
+                          "# define os_rmb __dmb(_ARM64_BARRIER_ISHLD)\n"
+                          "# define os_wmb __dmb(_ARM64_BARRIER_ISHST)\n"
+                          '# define IB_MEMORY_BARRIER_STARTUP_MSG "ARM64 __dmb() is used for memory barrier"\n'
+                          "#elif defined(HAVE_WINDOWS_MM_FENCE) && defined(_WIN64)"
+                      )
+                      fp.write_text(t.replace("#elif defined(HAVE_WINDOWS_MM_FENCE) && defined(_WIN64)", arm, 1), encoding="utf-8")
+
+          # 4. Boost 1.59 ARM64 little-endian patch (MySQL 5.7)
+          b_root = work_root / "boost159/boost_1_59_0"
+          if b_root.is_dir():
+              be = b_root / "boost/predef/other/endian.h"
+              if be.is_file():
+                  t = be.read_text(encoding="utf-8", errors="ignore")
+                  if "_M_ARM64" not in t:
+                      t = t.replace(
+                          "#if !BOOST_ENDIAN_BIG_BYTE && !BOOST_ENDIAN_BIG_WORD && \\",
+                          "#if defined(_M_ARM64)\n#   undef BOOST_ENDIAN_LITTLE_BYTE\n#   define BOOST_ENDIAN_LITTLE_BYTE BOOST_VERSION_NUMBER_AVAILABLE\n#endif\n#if !BOOST_ENDIAN_BIG_BYTE && !BOOST_ENDIAN_BIG_WORD && \\"
+                      )
+                      be.write_text(t, encoding="utf-8")
+              de = b_root / "boost/detail/endian.hpp"
+              if de.is_file():
+                  t = de.read_text(encoding="utf-8", errors="ignore")
+                  if "_M_ARM64" not in t:
+                      t = "#if defined(_M_ARM64) && !defined(BOOST_LITTLE_ENDIAN)\n# define BOOST_LITTLE_ENDIAN\n# define BOOST_BYTE_ORDER 1234\n#endif\n" + t
+                      de.write_text(t, encoding="utf-8")
+
+          # 5. MySQL 5.6: opt_explain.cc needs my_global.h first for MSVC UCRT log2/math macros
+          if ver.startswith("5.6."):
+              oe = src / "sql/opt_explain.cc"
+              if oe.is_file():
+                  t = oe.read_text(encoding="utf-8", errors="ignore")
+                  if not t.startswith('#include "my_global.h"'):
+                      oe.write_text('#include "my_global.h"\n' + t, encoding="utf-8")
+
+          # 6. MySQL 5.1 UCRT / VS2015+ patches
+          if ver.startswith("5.1."):
+              mp = src / "include/my_pthread.h"
+              if mp.is_file():
+                  t = mp.read_text(encoding="utf-8", errors="ignore")
+                  t = re.sub(r"(struct timespec \{[^}]+\};)", "#include <time.h>\n#define timespec my_win_timespec\n\\1", t, count=1, flags=re.S)
+                  mp.write_text(t, encoding="utf-8")
+              cw = src / "include/config-win.h"
+              if cw.is_file():
+                  t = cw.read_text(encoding="utf-8", errors="ignore")
+                  t = re.sub(r"(?m)^(#\s*define\s+snprintf\s+_snprintf.*)$", "#if _MSC_VER < 1900\n\\1\n#endif", t)
+                  t = re.sub(r"(?m)^(#\s*define\s+isnan\b.*)$", "#if _MSC_VER < 1900\n\\1\n#endif", t)
+                  if "P_tmpdir" not in t:
+                      t += '\n#ifndef P_tmpdir\n#define P_tmpdir "\\\\"\n#endif\n'
+                  cw.write_text(t, encoding="utf-8")
+              for sf in (src / "strings/strtoll.c", src / "strings/strtoull.c"):
+                  if sf.is_file():
+                      t = sf.read_text(encoding="utf-8", errors="ignore")
+                      if not t.startswith("#if !defined(_MSC_VER)"):
+                          sf.write_text("#if !defined(_MSC_VER) || _MSC_VER < 1900\n" + t + "\n#endif\n", encoding="utf-8")
+              mo = src / "mysys/my_open.c"
+              if mo.is_file():
+                  t = mo.read_text(encoding="utf-8", errors="ignore")
+                  t = t.replace(
+                      "_dosmaperr(GetLastError())",
+                      "errno = (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND) ? ENOENT : (GetLastError() == ERROR_ACCESS_DENIED ? EACCES : (GetLastError() == ERROR_FILE_EXISTS || GetLastError() == ERROR_ALREADY_EXISTS ? EEXIST : EINVAL))"
+                  )
+                  mo.write_text(t, encoding="utf-8")
+          '@
+            python -c $mysql5xPatch "$src" "$env:PKG_VERSION"
+            if ($LASTEXITCODE -ne 0) { throw "MySQL 5.x ARM64 patch failed" }
+
+            $sslPathLine = if ($sslRoot) { "if exist `"$sslRoot\bin`" set PATH=$sslRoot\bin;%PATH%" } else { "" }
+            $preCfg51 = if ($env:PKG_VERSION -like "5.1.*") { "cd /d `"$src`"`r`ncscript //nologo win\configure.js WITH_INNOBASE_STORAGE_ENGINE WITH_PARTITION_STORAGE_ENGINE || exit /b 1" } else { "" }
+            $cfgCmd = @"
+            call "$env:VCVARSALL" arm64
+            $sslPathLine
+            $preCfg51
+            cmake -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$inst" "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /W3 /GR /EHsc /FIfunctional /D_HAS_AUTO_PTR_ETC=1 /std:c++14" $extra5xArgs -DCMAKE_EXE_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_SHARED_LINKER_FLAGS="crypt32.lib ws2_32.lib" -DCMAKE_MODULE_LINKER_FLAGS="crypt32.lib ws2_32.lib" || exit /b 1
+          "@
+            Set-Content -Path "work\cfg5x.cmd" -Value $cfgCmd -Encoding ascii; cmd.exe /c "work\cfg5x.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "MySQL 5.x ARM64 configure failed" }
+
+            # Fix relative /DEF:mysqld.def path under Ninja generator (5.1/5.5/5.6)
+            $bn = Join-Path $bld "build.ninja"
+            if (Test-Path $bn) {
+              $bnt = [System.IO.File]::ReadAllText($bn)
+              if ($bnt.Contains("/DEF:mysqld.def")) {
+                [System.IO.File]::WriteAllText($bn, $bnt.Replace("/DEF:mysqld.def", "/DEF:sql\mysqld.def"))
+              }
+            }
+
+            if ($env:PKG_VERSION -like "5.1.*") {
+              # Pre-generate lex_hash.h and preserve tarball's pre-generated sql_yacc.cc/.h
+              $genCmd = @"
+              call "$env:VCVARSALL" arm64
+              cmake --build "$bld" --target gen_lex_hash --parallel || exit /b 1
+          "@
+              Set-Content -Path "work\gen51.cmd" -Value $genCmd -Encoding ascii; cmd.exe /c "work\gen51.cmd"
+              if ($LASTEXITCODE -ne 0) { throw "MySQL 5.1 gen_lex_hash build failed" }
+              & "$bld\sql\gen_lex_hash.exe" | Set-Content -Path "$src\sql\lex_hash.h" -Encoding ascii
+              Copy-Item "$src\sql\lex_hash.h" "$bld\sql\lex_hash.h" -Force
+              Copy-Item "$src\sql\sql_yacc.yy" "$bld\sql\sql_yacc.yy" -Force
+              if (Test-Path "$bld\sql\sql_yacc.cc") { (Get-Item "$bld\sql\sql_yacc.cc").LastWriteTime = Get-Date }
+              if (Test-Path "$bld\sql\sql_yacc.h") { (Get-Item "$bld\sql\sql_yacc.h").LastWriteTime = Get-Date }
+              if (Test-Path "$src\sql\sql_yacc.cc") { (Get-Item "$src\sql\sql_yacc.cc").LastWriteTime = Get-Date }
+              if (Test-Path "$src\sql\sql_yacc.h") { (Get-Item "$src\sql\sql_yacc.h").LastWriteTime = Get-Date }
+              $bld51Cmd = @"
+              call "$env:VCVARSALL" arm64
+              cmake --build "$bld" --target mysqld mysql mysqladmin mysqldump mysqlcheck mysqlimport mysqlshow mysqlbinlog myisamchk myisampack --parallel || exit /b 1
+          "@
+              Set-Content -Path "work\run.cmd" -Value $bld51Cmd -Encoding ascii; cmd.exe /c "work\run.cmd"
+              if ($LASTEXITCODE -ne 0) { throw "MySQL 5.1 ARM64 build failed" }
+              New-Item -ItemType Directory -Force -Path "$inst\bin", "$inst\share" | Out-Null
+              Get-ChildItem "$bld\sql\mysqld.exe", "$bld\client\*.exe", "$bld\storage\myisam\myisam*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+                Copy-Item $_.FullName "$inst\bin\" -Force
+              }
+              if (Test-Path "$src\sql\share") { Copy-Item "$src\sql\share\*" "$inst\share\" -Recurse -Force }
+              if (Test-Path "$bld\sql\share") { Copy-Item "$bld\sql\share\*" "$inst\share\" -Recurse -Force }
+            } else {
+              $bld5xCmd = @"
+              call "$env:VCVARSALL" arm64
+              $sslPathLine
+              cmake --build "$bld" --parallel || exit /b 1
+              python -c "import pathlib, re; [p.write_text(re.sub(r'file\(INSTALL\b[^)]*\.pdb[^)]*\)', '# skipped optional pdb install', p.read_text(encoding='utf-8'), flags=re.S), encoding='utf-8') for p in pathlib.Path(r'$bld').rglob('cmake_install.cmake')]" || exit /b 1
+              cmake --install "$bld" || exit /b 1
+          "@
+              Set-Content -Path "work\run.cmd" -Value $bld5xCmd -Encoding ascii; cmd.exe /c "work\run.cmd"
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "Full target build/install failed on MySQL 5.x; falling back to core server/client targets..."
+                $fbCmd = @"
+                call "$env:VCVARSALL" arm64
+                $sslPathLine
+                cmake --build "$bld" --target mysqld mysql mysqladmin mysqldump mysqlcheck mysqlimport mysqlshow mysqlbinlog --parallel || exit /b 1
+          "@
+                Set-Content -Path "work\run_fb.cmd" -Value $fbCmd -Encoding ascii; cmd.exe /c "work\run_fb.cmd"
+                if ($LASTEXITCODE -ne 0) { throw "MySQL 5.x ARM64 core build failed" }
+                New-Item -ItemType Directory -Force -Path "$inst\bin", "$inst\share" | Out-Null
+                Get-ChildItem "$bld\sql\mysqld.exe", "$bld\client\*.exe", "$bld\extra\*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+                  Copy-Item $_.FullName "$inst\bin\" -Force
+                }
+                if (Test-Path "$src\sql\share") { Copy-Item "$src\sql\share\*" "$inst\share\" -Recurse -Force }
+                if (Test-Path "$bld\sql\share") { Copy-Item "$bld\sql\share\*" "$inst\share\" -Recurse -Force }
+              }
+            }
+            if ($sslRoot -and (Test-Path "$sslRoot\bin\*.dll")) {
+              Copy-Item "$sslRoot\bin\*.dll" "$inst\bin\" -Force
+            }
+            & "$inst\bin\mysqld.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "MySQL 5.x ARM64 mysqld.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "mysql") {
             # Verified core MySQL ARM64 patches (OpenSSL 3.5 LTS static across 8.0..9.x)
@@ -365,6 +593,131 @@ jobs:
             }
             & "$inst\bin\mysqld.exe" --version
             if ($LASTEXITCODE -ne 0) { throw "MySQL ARM64 mysqld.exe smoke test failed" }
+          }
+          elseif ($env:PKG_NAME -eq "postgresql" -and -not (Test-Path (Join-Path $src "meson.build"))) {
+            # PG 10-15 via legacy src/tools/msvc (build.pl + install.pl) + MSVC ARM64 (UTM-verified)
+            $pgDeps = Join-Path $PWD "work\pg-deps"
+            New-Item -ItemType Directory -Force -Path "$pgDeps\include", "$pgDeps\lib", "$pgDeps\bin" | Out-Null
+            $zZip = Join-Path $PWD "work\zlib-1.3.2-1-vs17-arm64.zip"
+            Invoke-WebRequest -UseBasicParsing -Uri "https://downloads.php.net/~windows/php-sdk/deps/vs17/arm64/zlib-1.3.2-1-vs17-arm64.zip" -OutFile $zZip
+            Expand-Archive -LiteralPath $zZip -DestinationPath $pgDeps -Force
+            if (Test-Path "$pgDeps\lib\zlib_a.lib") {
+              Copy-Item "$pgDeps\lib\zlib_a.lib" "$pgDeps\lib\zdll.lib" -Force
+              Copy-Item "$pgDeps\lib\zlib_a.lib" "$pgDeps\lib\zlib.lib" -Force
+            }
+            $pgLegacyPatch = @'
+          import re, sys
+          from pathlib import Path
+          src = Path(sys.argv[1])
+
+          # 1. Solution.pm: ARM64 platform detection + Slicing-by-8 CRC32C + static OpenSSL crypt32/ws2_32
+          sol = src / "src/tools/msvc/Solution.pm"
+          if sol.is_file():
+              t = sol.read_text(encoding="utf-8", errors="ignore")
+              t = re.sub(
+                  r"\(\$output =~ /\^\\/favor:<\.\+AMD64/m\) \? 'x64' : 'Win32'",
+                  "(($ENV{VSCMD_ARG_TGT_ARCH} // '') =~ /arm64/i ? 'ARM64' : (($output =~ /^\\/favor:<.+AMD64/m) ? 'x64' : 'Win32'))",
+                  t,
+              )
+              t = t.replace(
+                  "USE_SSE42_CRC32C_WITH_RUNTIME_CHECK => 1",
+                  "USE_SSE42_CRC32C_WITH_RUNTIME_CHECK => ($self->{platform} eq 'ARM64' ? undef : 1), USE_SLICING_BY_8_CRC32C => ($self->{platform} eq 'ARM64' ? 1 : undef)",
+              )
+              if "crypt32.lib" not in t and "$proj->AddLibrary($self->{options}->{openssl} . $libcryptopath," in t:
+                  t = t.replace(
+                      "$proj->AddLibrary($self->{options}->{openssl} . $libcryptopath,\n\t\t\t\t$dbgsuffix);",
+                      "$proj->AddLibrary($self->{options}->{openssl} . $libcryptopath,\n\t\t\t\t$dbgsuffix);\n\t\t\t$proj->AddLibrary('crypt32.lib');\n\t\t\t$proj->AddLibrary('ws2_32.lib');",
+                  )
+              sol.write_text(t, encoding="utf-8")
+
+          # 2. PG 10-12 static pg_config.h.win32: disable x86 SSE4.2 CRC32C on ARM64
+          pgh = src / "src/include/pg_config.h.win32"
+          if pgh.is_file():
+              t = pgh.read_text(encoding="utf-8", errors="ignore")
+              if "#define USE_SSE42_CRC32C_WITH_RUNTIME_CHECK" in t:
+                  t = t.replace(
+                      "#define USE_SSE42_CRC32C_WITH_RUNTIME_CHECK",
+                      "#ifndef _M_ARM64\n#define USE_SSE42_CRC32C_WITH_RUNTIME_CHECK\n#endif",
+                  )
+                  pgh.write_text(t, encoding="utf-8")
+
+          # 3. MSBuildProject.pm: MachineARM64 + ASLR required on ARM64 + VS2026 v145 toolset fallback
+          msb = src / "src/tools/msvc/MSBuildProject.pm"
+          if msb.is_file():
+              t = msb.read_text(encoding="utf-8", errors="ignore")
+              t = t.replace(
+                  "$self->{platform} eq 'Win32' ? 'MachineX86' : 'MachineX64'",
+                  "$self->{platform} eq 'Win32' ? 'MachineX86' : ($self->{platform} eq 'ARM64' ? 'MachineARM64' : 'MachineX64')",
+              )
+              t = t.replace("<RandomizedBaseAddress>false</RandomizedBaseAddress>", "<RandomizedBaseAddress>true</RandomizedBaseAddress>")
+              if "VC2026Project" not in t and "$self->{PlatformToolset} = 'v143';" in t:
+                  t = t.replace(
+                      "$self->{PlatformToolset} = 'v143';",
+                      "$self->{PlatformToolset} = (($ENV{VisualStudioVersion} // '') =~ /^18\\./ ? 'v145' : 'v143');",
+                  )
+              msb.write_text(t, encoding="utf-8")
+
+          # 4. gendef.pl: allow ARM64 symbol decoration (no leading underscore)
+          gd = src / "src/tools/msvc/gendef.pl"
+          if gd.is_file():
+              t = gd.read_text(encoding="utf-8", errors="ignore")
+              t = t.replace('unless ($platform eq "x64")', 'unless ($platform eq "x64" || $platform eq "ARM64")')
+              t = t.replace("$ARGV[1] eq 'x64'", "($ARGV[1] eq 'x64' || $ARGV[1] eq 'ARM64')")
+              gd.write_text(t, encoding="utf-8")
+
+          # 5. Mkvcbuild.pm: skip x86 SSE4.2 CRC32C files on ARM64
+          mk = src / "src/tools/msvc/Mkvcbuild.pm"
+          if mk.is_file():
+              t = mk.read_text(encoding="utf-8", errors="ignore")
+              for pat in (
+                  "push(@pgportfiles, 'pg_crc32c_sse42_choose.c');",
+                  "push(@pgportfiles, 'pg_crc32c_choose.c');",
+                  "push(@pgportfiles, 'pg_crc32c_sse42.c');",
+              ):
+                  t = t.replace(pat, f"# arm64 skip {pat}")
+              mk.write_text(t, encoding="utf-8")
+
+          # 6. s_lock.h: __yield() instead of x86 _mm_pause()
+          sl = src / "src/include/storage/s_lock.h"
+          if sl.is_file():
+              t = sl.read_text(encoding="utf-8", errors="ignore")
+              if "_mm_pause();" in t and "_M_ARM64" not in t:
+                  t = t.replace("#ifdef _MSC_VER", "#ifdef _MSC_VER\n#include <intrin.h>", 1)
+                  t = t.replace("_mm_pause();", "#if defined(_M_ARM64)\n\t__yield();\n#else\n\t_mm_pause();\n#endif")
+                  sl.write_text(t, encoding="utf-8")
+          '@
+            python -c $pgLegacyPatch "$src"
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL legacy ARM64 patch failed" }
+
+            $sslCfg = if ($env:OPENSSL_ARM64_ROOT) { "openssl => q{$env:OPENSSL_ARM64_ROOT}," } else { "" }
+            $cfgPl = @"
+          our `$config = {
+            zlib => q{$pgDeps},
+            $sslCfg
+          };
+          1;
+          "@
+            Set-Content -Path (Join-Path $src "src\tools\msvc\config.pl") -Value $cfgPl -Encoding ascii
+
+            $pgLegacyCmd = @"
+            call "$env:VCVARSALL" arm64
+            set Platform=ARM64
+            cd /d "$src\src\tools\msvc"
+            perl build.pl Release || exit /b 1
+            perl install.pl "$inst" Release || exit /b 1
+          "@
+            Set-Content -Path "work\run.cmd" -Value $pgLegacyCmd -Encoding ascii; cmd.exe /c "work\run.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL legacy ARM64 build/install failed" }
+            if ($env:OPENSSL_ARM64_ROOT -and (Test-Path "$env:OPENSSL_ARM64_ROOT\bin\*.dll")) {
+              Copy-Item "$env:OPENSSL_ARM64_ROOT\bin\*.dll" "$inst\bin\" -Force
+            }
+            if (Test-Path "$pgDeps\bin\*.dll") {
+              Copy-Item "$pgDeps\bin\*.dll" "$inst\bin\" -Force
+            }
+            & "$inst\bin\postgres.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL legacy ARM64 postgres.exe smoke test failed" }
+            & "$inst\bin\initdb.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL legacy ARM64 initdb.exe smoke test failed" }
           }
           elseif ($env:PKG_NAME -eq "postgresql") {
             # PG 16-19 via Meson + Ninja + MSVC ARM64 (2 verified patches: msvc_gendef.pl + s_lock.h)
@@ -527,7 +880,7 @@ jobs:
           }
           elseif ($env:PKG_NAME -eq "cloudflared" -or $env:PKG_NAME -eq "minio") {
             # Pure Go native Windows ARM64 build (CGO_ENABLED=0, PE 0xAA64)
-            $goVer = if ($env:PKG_NAME -eq "cloudflared") { "1.27.4" } else { "1.24.8" }
+            $goVer = if ($env:PKG_NAME -eq "cloudflared") { "1.27.5" } else { "1.24.8" }
             $goZip = Join-Path $PWD "work\go-arm64.zip"
             $goRoot = Join-Path $PWD "work\go-toolchain"
             Invoke-WebRequest -UseBasicParsing -Uri "https://go.dev/dl/go$goVer.windows-arm64.zip" -OutFile $goZip
@@ -536,7 +889,7 @@ jobs:
             $env:CGO_ENABLED = "0"
             $env:GOOS = "windows"
             $env:GOARCH = "arm64"
-            $env:GOTOOLCHAIN = "local"
+            $env:GOTOOLCHAIN = "auto"
             Push-Location $src
             try {
               if ($env:PKG_NAME -eq "cloudflared") {
