@@ -1606,7 +1606,8 @@ _get_mysql_cmake_args() {
     CMAKE_ARGS=(
         "-DCMAKE_INSTALL_PREFIX=${prefix}"
         "-DMYSQL_DATADIR=${SERVBAY_DB_PATH}/mysql/${version_major}"
-        "-DMYSQL_UNIX_ADDR=${SERVBAY_TMP_PATH}/mysql-${version_major}.sock"
+        "-DMYSQL_UNIX_ADDR=${SERVBAY_TMP_PATH}/socks/mysql-${version_major}.sock"
+        "-DSYSCONFDIR=${SERVBAY_ETC_PATH}/mysql/${version_major}"
         "-DDEFAULT_SYSCONFDIR=${SERVBAY_ETC_PATH}/mysql/${version_major}"
         "-DEXTRA_CHARSETS=all"
         "-DDEFAULT_CHARSET=utf8mb4"
@@ -2652,7 +2653,7 @@ build_nginx() {
     ./configure \
         --prefix="${prefix}" \
         --conf-path="${nginx_etc_dir}/nginx.conf" \
-        --pid-path="${SERVBAY_TMP_PATH}/nginx.pid" \
+        --pid-path="${SERVBAY_TMP_PATH}/pids/nginx.pid" \
         --lock-path="${SERVBAY_TMP_PATH}/nginx.lock" \
         --http-client-body-temp-path="${SERVBAY_TMP_PATH}/nginx/client_body_temp" \
         --http-proxy-temp-path="${SERVBAY_TMP_PATH}/nginx/proxy_temp" \
@@ -2794,7 +2795,7 @@ build_httpd() {
         --datarootdir="${SERVBAY_COMMON_SHARE_PATH}" \
         --datadir="${SERVBAY_BASE_FULL_PATH}/www/apache-default" \
         --localstatedir="${SERVBAY_VAR_PATH}" \
-        --runstatedir="${SERVBAY_TMP_PATH}" \
+        --runstatedir="${SERVBAY_TMP_PATH}/pids" \
         --enable-mpms-shared=all \
         --enable-mods-shared=all \
         --enable-authnz-fcgi \
@@ -4862,7 +4863,7 @@ PY
         log_message "INFO" "Configuring with ./configure for MySQL 5.1..."
         ./configure \
             --prefix="${prefix}" \
-            --with-unix-socket-path="${SERVBAY_TMP_PATH}/mysql-${version_major}.sock" \
+            --with-unix-socket-path="${SERVBAY_TMP_PATH}/socks/mysql-${version_major}.sock" \
             --sysconfdir="${SERVBAY_ETC_PATH}/mysql/${version_major}" \
             --with-extra-charsets=all --with-zlib-dir=bundled --with-pthread \
             --with-charset=utf8 --with-collation=utf8_general_ci --enable-local-infile \
@@ -4992,7 +4993,7 @@ build_mariadb() {
     local cmake_args=(
         "-DCMAKE_INSTALL_PREFIX=${prefix}"
         "-DMYSQL_DATADIR=${SERVBAY_DB_PATH}/mariadb/${version_major}"
-        "-DMYSQL_UNIX_ADDR=${SERVBAY_TMP_PATH}/mariadb-${version_major}.sock"
+        "-DMYSQL_UNIX_ADDR=${SERVBAY_TMP_PATH}/socks/mariadb-${version_major}.sock"
         "-DDEFAULT_SYSCONFDIR=${SERVBAY_ETC_PATH}/mariadb/${version_major}"
         "-DEXTRA_CHARSETS=all"
         "-DDEFAULT_CHARSET=utf8mb4"
@@ -6086,7 +6087,7 @@ _get_php_build_config() {
         "--sysconfdir=${SERVBAY_ETC_PATH}/php/${version_major}" "--with-config-file-path=${SERVBAY_ETC_PATH}/php/${version_major}"
         "--with-config-file-scan-dir=${SERVBAY_ETC_PATH}/php/${version_major}/conf.d" "--localstatedir=${SERVBAY_VAR_PATH}"
         "--enable-fpm" "--enable-mysqlnd" "--with-mysqli=mysqlnd" "--with-pdo-mysql=mysqlnd"
-        "--with-mysql-sock=${SERVBAY_TMP_PATH}/mysql.sock"
+        "--with-mysql-sock=${SERVBAY_TMP_PATH}/socks/mysql.sock"
         
         "--with-gdbm=${SERVBAY_COMMON_PATH}"
         "--with-gettext=${SERVBAY_COMMON_PATH}"
@@ -6123,7 +6124,7 @@ _get_php_build_config() {
                 "--sysconfdir=${SERVBAY_ETC_PATH}/php/${version_major}" "--with-config-file-path=${SERVBAY_ETC_PATH}/php/${version_major}"
                 "--with-config-file-scan-dir=${SERVBAY_ETC_PATH}/php/${version_major}/conf.d" "--localstatedir=${SERVBAY_VAR_PATH}"
                 "--enable-fpm" "--enable-mysqlnd" "--with-mysqli=mysqlnd" "--with-pdo-mysql=mysqlnd"
-                "--with-mysql-sock=${SERVBAY_TMP_PATH}/mysql.sock"
+                "--with-mysql-sock=${SERVBAY_TMP_PATH}/socks/mysql.sock"
                  "--with-gdbm=${SERVBAY_COMMON_PATH}"
                 "--with-iconv=${SERVBAY_COMMON_PATH}" "--with-zlib-dir=${SERVBAY_COMMON_PATH}" "--enable-bcmath"
                 "--enable-shmop" "--enable-sysvsem" "--enable-sysvshm" "--enable-ftp" "--with-bz2=${SERVBAY_COMMON_PATH}"
@@ -6156,7 +6157,7 @@ _get_php_build_config() {
                 "--sysconfdir=${SERVBAY_ETC_PATH}/php/${version_major}" "--with-config-file-path=${SERVBAY_ETC_PATH}/php/${version_major}"
                 "--with-config-file-scan-dir=${SERVBAY_ETC_PATH}/php/${version_major}/conf.d" "--localstatedir=${SERVBAY_VAR_PATH}"
                 "--enable-fpm" "--enable-mysqlnd" "--with-mysqli=mysqlnd" "--with-pdo-mysql=mysqlnd"
-                "--with-mysql-sock=${SERVBAY_TMP_PATH}/mysql.sock"
+                "--with-mysql-sock=${SERVBAY_TMP_PATH}/socks/mysql.sock"
                  "--with-gdbm=${SERVBAY_COMMON_PATH}"
                 "--with-iconv=${SERVBAY_COMMON_PATH}" "--with-zlib-dir=${SERVBAY_COMMON_PATH}" "--enable-bcmath"
                 "--enable-shmop" "--enable-sysvsem" "--enable-sysvshm" "--enable-ftp" "--with-bz2=${SERVBAY_COMMON_PATH}"
@@ -6189,7 +6190,7 @@ _get_php_build_config() {
                 "--sysconfdir=${SERVBAY_ETC_PATH}/php/${version_major}" "--with-config-file-path=${SERVBAY_ETC_PATH}/php/${version_major}"
                 "--with-config-file-scan-dir=${SERVBAY_ETC_PATH}/php/${version_major}/conf.d" "--localstatedir=${SERVBAY_VAR_PATH}"
                 "--enable-fpm" "--enable-mysqlnd" "--with-mysqli=mysqlnd" "--with-pdo-mysql=mysqlnd"
-                "--with-mysql-sock=${SERVBAY_TMP_PATH}/mysql.sock"
+                "--with-mysql-sock=${SERVBAY_TMP_PATH}/socks/mysql.sock"
                  "--with-gdbm=${SERVBAY_COMMON_PATH}"
                 "--with-iconv=${SERVBAY_COMMON_PATH}" "--with-zlib-dir=${SERVBAY_COMMON_PATH}" "--enable-bcmath"
                 "--enable-shmop" "--enable-sysvsem" "--enable-sysvshm" "--enable-ftp" "--with-bz2=${SERVBAY_COMMON_PATH}"
@@ -6222,7 +6223,7 @@ _get_php_build_config() {
                 "--sysconfdir=${SERVBAY_ETC_PATH}/php/${version_major}" "--with-config-file-path=${SERVBAY_ETC_PATH}/php/${version_major}"
                 "--with-config-file-scan-dir=${SERVBAY_ETC_PATH}/php/${version_major}/conf.d" "--localstatedir=${SERVBAY_VAR_PATH}"
                 "--enable-fpm" "--enable-mysqlnd" "--with-mysqli=mysqlnd" "--with-pdo-mysql=mysqlnd"
-                "--with-mysql-sock=${SERVBAY_TMP_PATH}/mysql.sock"
+                "--with-mysql-sock=${SERVBAY_TMP_PATH}/socks/mysql.sock"
                  "--with-gdbm=${SERVBAY_COMMON_PATH}"
                 "--with-iconv=${SERVBAY_COMMON_PATH}" "--with-zlib-dir=${SERVBAY_COMMON_PATH}" "--enable-bcmath"
                 "--enable-shmop" "--enable-sysvsem" "--enable-sysvshm" "--enable-ftp" "--with-bz2=${SERVBAY_COMMON_PATH}"

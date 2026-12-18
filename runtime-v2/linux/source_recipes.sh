@@ -120,8 +120,19 @@ PY
 
 build_nginx() {
   cd "${SRC_DIR}"
+  mkdir -p "${SERVBAY_ROOT}/etc/nginx" "${SERVBAY_ROOT}/log/nginx" "${SERVBAY_ROOT}/tmp/pids" "${SERVBAY_ROOT}/tmp/nginx"
   ./configure \
     --prefix="${DEST}" \
+    --conf-path="${SERVBAY_ROOT}/etc/nginx/nginx.conf" \
+    --pid-path="${SERVBAY_ROOT}/tmp/pids/nginx.pid" \
+    --lock-path="${SERVBAY_ROOT}/tmp/nginx.lock" \
+    --http-log-path="${SERVBAY_ROOT}/log/nginx/access.log" \
+    --error-log-path="${SERVBAY_ROOT}/log/nginx/error.log" \
+    --http-client-body-temp-path="${SERVBAY_ROOT}/tmp/nginx/client_body_temp" \
+    --http-proxy-temp-path="${SERVBAY_ROOT}/tmp/nginx/proxy_temp" \
+    --http-fastcgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/fastcgi_temp" \
+    --http-uwsgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/uwsgi_temp" \
+    --http-scgi-temp-path="${SERVBAY_ROOT}/tmp/nginx/scgi_temp" \
     --with-compat \
     --with-http_addition_module \
     --with-http_auth_request_module \
@@ -394,9 +405,13 @@ RUBY_OS_EOF
 
 build_apache() {
   cd "${SRC_DIR}"
+  mkdir -p "${SERVBAY_ROOT}/etc/apache" "${SERVBAY_ROOT}/var" "${SERVBAY_ROOT}/tmp/pids"
   ./configure \
     --prefix="${DEST}" \
     --sbindir="${DEST}/sbin" \
+    --sysconfdir="${SERVBAY_ROOT}/etc/apache" \
+    --localstatedir="${SERVBAY_ROOT}/var" \
+    --runstatedir="${SERVBAY_ROOT}/tmp/pids" \
     --enable-so \
     --enable-mpms-shared=all \
     --enable-mods-shared=all \
@@ -552,10 +567,14 @@ FT_SHIM
           ./buildconf --force
           python3 -c 'from pathlib import Path; p=Path("configure"); p.write_text(p.read_text().replace("as_fn_error $? \"bison is required to build PHP/Zend when building a GIT checkout!\"", "echo skip"))'
         fi
+        mkdir -p "${SERVBAY_ROOT}/etc/php/${series}/conf.d" "${SERVBAY_ROOT}/var" "${SERVBAY_ROOT}/tmp/socks"
         local p5_args=(
           "--prefix=${DEST}"
+          "--sysconfdir=${SERVBAY_ROOT}/etc/php/${series}"
           "--with-config-file-path=${SERVBAY_ROOT}/etc/php/${series}"
           "--with-config-file-scan-dir=${SERVBAY_ROOT}/etc/php/${series}/conf.d"
+          "--localstatedir=${SERVBAY_ROOT}/var"
+          "--with-mysql-sock=${SERVBAY_ROOT}/tmp/socks/mysql.sock"
           "--enable-fpm"
           "--enable-bcmath"
           "--enable-calendar"
@@ -644,10 +663,14 @@ PHP5_MK
     fi
   done
 
+  mkdir -p "${SERVBAY_ROOT}/etc/php/${series}/conf.d" "${SERVBAY_ROOT}/var" "${SERVBAY_ROOT}/tmp/socks"
   local cfg_args=(
     "--prefix=${DEST}"
+    "--sysconfdir=${SERVBAY_ROOT}/etc/php/${series}"
     "--with-config-file-path=${SERVBAY_ROOT}/etc/php/${series}"
     "--with-config-file-scan-dir=${SERVBAY_ROOT}/etc/php/${series}/conf.d"
+    "--localstatedir=${SERVBAY_ROOT}/var"
+    "--with-mysql-sock=${SERVBAY_ROOT}/tmp/socks/mysql.sock"
     "--enable-fpm"
     "--enable-bcmath"
     "--enable-calendar"
@@ -775,6 +798,9 @@ build_mariadb() {
     cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="${DEST}" \
+      -DMYSQL_DATADIR="${SERVBAY_ROOT}/db/mariadb/${series}" \
+      -DMYSQL_UNIX_ADDR="${SERVBAY_ROOT}/tmp/socks/mariadb-${series}.sock" \
+      -DDEFAULT_SYSCONFDIR="${SERVBAY_ROOT}/etc/mariadb/${series}" \
       -DCMAKE_PREFIX_PATH="${ssl_root};${COMMON}" \
       -DEXTRA_CHARSETS=all \
       -DDEFAULT_CHARSET=utf8mb4 \
@@ -885,6 +911,8 @@ while i < len(lines):
 p.write_text("".join(out), errors="surrogateescape")
 MY51_CFG
         ./configure --prefix="${DEST}" --libexecdir="${DEST}/bin" \
+          --sysconfdir="${SERVBAY_ROOT}/etc/mysql/${series}" \
+          --with-unix-socket-path="${SERVBAY_ROOT}/tmp/socks/mysql-${series}.sock" \
           --with-extra-charsets=all --with-zlib-dir=bundled --with-pthread \
           --with-charset=utf8 --with-collation=utf8_general_ci --enable-local-infile \
           --with-ssl=bundled --without-embedded-server --without-debug \
@@ -912,6 +940,10 @@ MY55_VA
         cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_INSTALL_PREFIX="${DEST}" \
+          -DMYSQL_DATADIR="${SERVBAY_ROOT}/db/mysql/${series}" \
+          -DMYSQL_UNIX_ADDR="${SERVBAY_ROOT}/tmp/socks/mysql-${series}.sock" \
+          -DSYSCONFDIR="${SERVBAY_ROOT}/etc/mysql/${series}" \
+          -DDEFAULT_SYSCONFDIR="${SERVBAY_ROOT}/etc/mysql/${series}" \
           -DWITH_SSL=bundled \
           -DWITH_ZLIB=bundled \
           -DCURSES_LIBRARY="${COMMON}/lib/libtinfow.so" \
@@ -976,6 +1008,10 @@ MY55_VA
     cmake -S "${SRC_DIR}" -B "${SRC_DIR}/_build" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="${DEST}" \
+      -DMYSQL_DATADIR="${SERVBAY_ROOT}/db/mysql/${series}" \
+      -DMYSQL_UNIX_ADDR="${SERVBAY_ROOT}/tmp/socks/mysql-${series}.sock" \
+      -DSYSCONFDIR="${SERVBAY_ROOT}/etc/mysql/${series}" \
+      -DDEFAULT_SYSCONFDIR="${SERVBAY_ROOT}/etc/mysql/${series}" \
       -DCMAKE_PREFIX_PATH="${ssl_root}" \
       -DWITH_SSL="${ssl_root}" \
       "${extra_cmake[@]}" \
