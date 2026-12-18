@@ -2659,7 +2659,7 @@ _waf_fetch_verified_tarball() {
     local url="$1"
     local expected_sha="$2"
     local dest="$3"
-    curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${dest}" || return 1
+    /usr/bin/curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${dest}" || return 1
     local actual_sha
     actual_sha="$(shasum -a 256 "${dest}" | awk '{print $1}')"
     if [[ "${actual_sha}" != "${expected_sha}" ]]; then
@@ -2673,21 +2673,21 @@ _waf_build_static_yajl() {
     local work
     work="$(mktemp -d /tmp/servbay-yajl-XXXXXX)" || return 1
     (
-        set -euo pipefail
-        cd "${work}"
-        _waf_fetch_verified_tarball "${WAF_YAJL_URL}" "${WAF_YAJL_SHA256}" "yajl.tar.gz"
-        tar -xzf "yajl.tar.gz"
-        cd "yajl-${WAF_YAJL_VERSION}"
-        mkdir -p "${prefix}/include/yajl" "${prefix}/lib/pkgconfig"
-        cp src/api/*.h "${prefix}/include/yajl/"
+        set -uo pipefail
+        cd "${work}" || exit 1
+        _waf_fetch_verified_tarball "${WAF_YAJL_URL}" "${WAF_YAJL_SHA256}" "yajl.tar.gz" || exit 1
+        tar -xzf "yajl.tar.gz" || exit 1
+        cd "yajl-${WAF_YAJL_VERSION}" || exit 1
+        mkdir -p "${prefix}/include/yajl" "${prefix}/lib/pkgconfig" || exit 1
+        cp src/api/*.h "${prefix}/include/yajl/" || exit 1
         sed -e 's/\${YAJL_MAJOR}/2/g; s/\${YAJL_MINOR}/1/g; s/\${YAJL_MICRO}/0/g' \
-            src/api/yajl_version.h.cmake > "${prefix}/include/yajl/yajl_version.h"
+            src/api/yajl_version.h.cmake > "${prefix}/include/yajl/yajl_version.h" || exit 1
         local cc_bin="${CC:-clang}"
         local c_file
         for c_file in src/*.c; do
-            "$cc_bin" ${=CFLAGS} -fPIC -I"${prefix}/include" -Isrc -c "${c_file}" -o "${c_file:t:r}.o"
+            "$cc_bin" ${=CFLAGS} -fPIC -I"${prefix}/include" -Isrc -c "${c_file}" -o "${c_file:t:r}.o" || exit 1
         done
-        ar rcs "${prefix}/lib/libyajl.a" ./*.o
+        ar rcs "${prefix}/lib/libyajl.a" ./*.o || exit 1
         cat > "${prefix}/lib/pkgconfig/yajl.pc" <<EOF
 prefix=${prefix}
 exec_prefix=\${prefix}
@@ -2717,11 +2717,11 @@ _waf_build_libmodsecurity() {
     local work
     work="$(mktemp -d /tmp/servbay-libmodsec-XXXXXX)" || { rm -rf "${yajl_prefix}"; return 1; }
     (
-        set -euo pipefail
-        cd "${work}"
-        _waf_fetch_verified_tarball "${WAF_MODSEC_V3_URL}" "${WAF_MODSEC_V3_SHA256}" "modsecurity-v3.tar.gz"
-        tar -xzf "modsecurity-v3.tar.gz"
-        cd "modsecurity-v${WAF_MODSEC_V3_VERSION}"
+        set -uo pipefail
+        cd "${work}" || exit 1
+        _waf_fetch_verified_tarball "${WAF_MODSEC_V3_URL}" "${WAF_MODSEC_V3_SHA256}" "modsecurity-v3.tar.gz" || exit 1
+        tar -xzf "modsecurity-v3.tar.gz" || exit 1
+        cd "modsecurity-v${WAF_MODSEC_V3_VERSION}" || exit 1
         local pc_path="${yajl_prefix}/lib/pkgconfig:${PKG_CONFIG_LIBDIR:-${PKG_CONFIG_PATH}}"
         env \
             MACOSX_DEPLOYMENT_TARGET="${BUILD_OS_MIN_VERSION}" \
@@ -2746,13 +2746,13 @@ _waf_build_libmodsecurity() {
                 --with-yajl="${yajl_prefix}" \
                 --with-pcre2="${SERVBAY_COMMON_PATH}" \
                 --with-libxml="${SERVBAY_COMMON_PATH}" \
-                --with-curl="${SERVBAY_COMMON_PATH}"
-        make -C others -j"${CPU_NUMBER}"
-        make -C src -j"${CPU_NUMBER}"
-        make -C src install
+                --with-curl="${SERVBAY_COMMON_PATH}" || exit 1
+        make -C others -j"${CPU_NUMBER}" || exit 1
+        make -C src -j"${CPU_NUMBER}" || exit 1
+        make -C src install || exit 1
         rm -f "${prefix}"/lib/*.la
-        install_name_tool -id "@rpath/libmodsecurity.3.dylib" "${prefix}/lib/libmodsecurity.3.dylib"
-        codesign --force --sign - "${prefix}/lib/libmodsecurity.3.dylib"
+        install_name_tool -id "@rpath/libmodsecurity.3.dylib" "${prefix}/lib/libmodsecurity.3.dylib" || exit 1
+        codesign --force --sign - "${prefix}/lib/libmodsecurity.3.dylib" || exit 1
     )
     local rc=$?
     rm -rf "${work}" "${yajl_prefix}"
@@ -2795,10 +2795,10 @@ build_nginx() {
         return 1
     fi
     if ! (
-        set -euo pipefail
-        cd "${modsec_nginx_work}"
-        _waf_fetch_verified_tarball "${WAF_MODSEC_NGINX_URL}" "${WAF_MODSEC_NGINX_SHA256}" "modsec-nginx.tar.gz"
-        tar -xzf "modsec-nginx.tar.gz"
+        set -uo pipefail
+        cd "${modsec_nginx_work}" || exit 1
+        _waf_fetch_verified_tarball "${WAF_MODSEC_NGINX_URL}" "${WAF_MODSEC_NGINX_SHA256}" "modsec-nginx.tar.gz" || exit 1
+        tar -xzf "modsec-nginx.tar.gz" || exit 1
     ); then
         log_message "ERROR" "Failed to fetch ModSecurity-nginx v${WAF_MODSEC_NGINX_VERSION}."
         rm -rf "${modsec_prefix}" "${modsec_nginx_work}"
@@ -3069,11 +3069,11 @@ build_httpd() {
         return 1
     fi
     if ! (
-        set -euo pipefail
-        cd "${ap_modsec_work}"
-        _waf_fetch_verified_tarball "${WAF_MODSEC_V2_URL}" "${WAF_MODSEC_V2_SHA256}" "modsecurity-v2.tar.gz"
-        tar -xzf "modsecurity-v2.tar.gz"
-        cd "modsecurity-v${WAF_MODSEC_V2_VERSION}"
+        set -uo pipefail
+        cd "${ap_modsec_work}" || exit 1
+        _waf_fetch_verified_tarball "${WAF_MODSEC_V2_URL}" "${WAF_MODSEC_V2_SHA256}" "modsecurity-v2.tar.gz" || exit 1
+        tar -xzf "modsecurity-v2.tar.gz" || exit 1
+        cd "modsecurity-v${WAF_MODSEC_V2_VERSION}" || exit 1
         local pc_path="${ap_yajl_prefix}/lib/pkgconfig:${PKG_CONFIG_LIBDIR:-${PKG_CONFIG_PATH}}"
         env \
             MACOSX_DEPLOYMENT_TARGET="${BUILD_OS_MIN_VERSION}" \
@@ -3093,13 +3093,13 @@ build_httpd() {
                 --with-yajl="${ap_yajl_prefix}" \
                 --without-lua \
                 --without-ssdeep \
-                --disable-mlogc
-        make -j"${CPU_NUMBER}"
+                --disable-mlogc || exit 1
+        make -j"${CPU_NUMBER}" || exit 1
         local libexec_dir
-        libexec_dir="$("${prefix}/bin/apxs" -q LIBEXECDIR)"
-        mkdir -p "${libexec_dir}"
-        cp -f apache2/.libs/mod_security2.so "${libexec_dir}/mod_security2.so"
-        chmod 0755 "${libexec_dir}/mod_security2.so"
+        libexec_dir="$("${prefix}/bin/apxs" -q LIBEXECDIR)" || exit 1
+        mkdir -p "${libexec_dir}" || exit 1
+        cp -f apache2/.libs/mod_security2.so "${libexec_dir}/mod_security2.so" || exit 1
+        chmod 0755 "${libexec_dir}/mod_security2.so" || exit 1
     ); then
         log_message "ERROR" "Failed to build ModSecurity v${WAF_MODSEC_V2_VERSION} for Apache."
         rm -rf "${ap_yajl_prefix}" "${ap_modsec_work}"
