@@ -94,13 +94,17 @@ patch() { print -r -- "real-patch $*" >> "$TRACE"; command /usr/bin/patch "$@"; 
                 self.assertIn("verify swoole", events)
 
     def test_v2_php85_mongodb_patch_version_routes(self):
-        for version in ("1.19.1", "1.21.11", "1.21.12", "1.30.0", "2.0.0"):
+        for version in ("1.19.1", "1.21.11", "1.21.12", "1.21.15", "1.21.16", "1.30.0", "2.0.0"):
             with self.subTest(version=version):
                 result, events, _ = self._run_php85_patch_recipe("mongodb", version)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-                patch_version = "1.19.1" if version in ("1.19.1", "1.21.11") else "1.21.12"
-                self.assertEqual([f"patch php8.5/mongodb-{patch_version}-php8.5.patch p0"],
-                                 [e for e in events if e.startswith("patch ")])
+                if version in ("1.19.1", "1.21.11"):
+                    expected = ["patch php8.5/mongodb-1.19.1-php8.5.patch p0"]
+                elif version in ("1.21.12", "1.21.15"):
+                    expected = ["patch php8.5/mongodb-1.21.12-php8.5.patch p0"]
+                else:
+                    expected = []
+                self.assertEqual(expected, [e for e in events if e.startswith("patch ")])
                 self.assertIn("verify mongodb", events)
 
     def test_v2_php85_mongodb_real_patch_and_failure_exit(self):

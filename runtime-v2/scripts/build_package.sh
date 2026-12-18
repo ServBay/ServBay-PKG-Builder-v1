@@ -5990,7 +5990,9 @@ _build_php_mod_mongodb() {
 
         if [[ "$php_version_major" == "8.5" ]]; then
             autoload -Uz is-at-least
-            if is-at-least 1.21.12 "$mod_version"; then
+            if is-at-least 1.21.16 "$mod_version"; then
+                log_message "INFO" "  -> Skipping PHP 8.5 IS_INTERNED patch for mongodb ${mod_version} (fixed upstream)"
+            elif is-at-least 1.21.12 "$mod_version"; then
                 _apply_single_patch "${PATCH_DIR}/php8.5/mongodb-1.21.12-php8.5.patch" "p0" || return 1
             else
                 _apply_single_patch "${PATCH_DIR}/php8.5/mongodb-1.19.1-php8.5.patch" "p0" || return 1
@@ -6257,10 +6259,13 @@ _build_php_mod_phalcon() {
                 _apply_single_patch "${PATCH_DIR}/php8.5/phalcon.diff" "p0" || return 1
             fi
             if [[ "$php_version_major" == "8.6" ]]; then
+                autoload -Uz is-at-least
                 if [[ "$mod_version" == "5.23.0" ]]; then
                     _apply_single_patch "${PATCH_DIR}/php8.6/phalcon-rc4.patch" "p0" || return 1
-                else
+                elif ! is-at-least 5.23.0 "$mod_version"; then
                     _apply_single_patch "${PATCH_DIR}/php8.5/phalcon.diff" "p0" || return 1
+                else
+                    log_message "INFO" "  -> Skipping legacy PHP 8.6 patch for phalcon ${mod_version} (native PHP 8.6 support upstream)"
                 fi
                 # PHP 8.6: zval_dtor 已移除，需要替换为 zval_ptr_dtor_nogc
                 log_message "INFO" "  -> Applying PHP 8.6 zval API fixes for phalcon..."

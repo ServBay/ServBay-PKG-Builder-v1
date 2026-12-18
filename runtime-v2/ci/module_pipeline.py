@@ -95,7 +95,76 @@ def catalog_host_requests(payload, arch, base, *, skipped_stale=None):
     return result
 
 
-def plan_modules(candidates, catalog, producer, module_revision=0):
+def _resolve_auto_module_revisions(rows, catalog, base, minimum_os, state=None):
+    """When module_revision==0 (auto), reuse a compatible published revision if one exists for the
+    current Runtime/Devlib base, otherwise pick the next unoccupied revision across catalog + state."""
+    state_occupied = {}
+    if isinstance(state, dict):
+        for unit in (state.get('units') or {}).values():
+            rec = unit.get('record')
+            if not isinstance(rec, dict) or rec.get('os') != 'macos' or rec.get('runtime_version') != 'v2':
+                continue
+            if rec.get('kind') not in ('php-extension', 'postgresql-extension'):
+                continue
+            if unit.get('status') != 'build-ready' and not unit.get('reservation'):
+                continue
+            host_key = json.dumps(rec.get('host'), sort_keys=True, separators=(',', ':'))
+            key = (rec.get('kind'), rec.get('name'), rec.get('version'), rec.get('arch'), host_key)
+            rev = int(rec.get('build_revision', 0))
+            if rev > state_occupied.get(key, -1):
+                state_occupied[key] = rev
+
+    min_os_tuple = _profiles._os_version(minimum_os)
+    for row in rows:
+        ext_type = {'php': 'php-extension', 'postgresql': 'postgresql-extension'}[row['host']['type']]
+        cat_group = {'php': 'php-ext', 'postgresql': 'pgsql-ext'}[row['host']['type']]
+        compat_revs = []
+        occupied_revs = []
+        for entry in catalog:
+            if not isinstance(entry, dict):
+                continue
+            if (entry.get('name'), entry.get('extName'), entry.get('version'), entry.get('hostVersion'),
+                    entry.get('arch'), entry.get('os'), entry.get('runtimeVersion')) != (
+                    cat_group, row['name'], row['version'], row['host']['series'], row['arch'], 'macOS', 'v2'):
+                continue
+            try:
+                rev = int(entry.get('buildRevision', 0))
+            except (TypeError, ValueError):
+                continue
+            occupied_revs.append(rev)
+            manifest = entry.get('config', {}).get('module_manifest') if isinstance(entry.get('config'), dict) else None
+            if not isinstance(manifest, dict):
+                continue
+            try:
+                _core._inventory._validate_inventory(manifest, expected_os='macos')
+                _core._inventory._sha(entry.get('hash'))
+            except ValueError:
+                continue
+            compat_host = {key: manifest['host'][key] for key in ('type', 'series', 'abi')}
+            if (compat_host == row['host'] and manifest['arch'] == row['arch']
+                    and manifest.get('base') == base
+                    and _profiles._os_version(manifest['minimum_os']) <= min_os_tuple):
+                compat_revs.append(rev)
+        if compat_revs:
+            row['build_revision'] = max(compat_revs)
+            continue
+        host_key = json.dumps(row['host'], sort_keys=True, separators=(',', ':'))
+        st_max = state_occupied.get((ext_type, row['name'], row['version'], row['arch'], host_key), -1)
+        if st_max >= 0:
+            occupied_revs.append(st_max)
+        row['build_revision'] = max(occupied_revs) + 1 if occupied_revs else 0
+
+    by_name = {row['name']: row for row in rows}
+    for row in rows:
+        if row.get('required_modules'):
+            row['required_modules'] = {
+                dep_name: _state.clean_record(by_name[dep_name])
+                for dep_name in row['required_modules']
+            }
+    return rows
+
+
+def plan_modules(candidates, catalog, producer, module_revision=0, state=None):
     if type(module_revision) is not int or module_revision < 0:
         raise ValueError('Module revision must be an explicit nonnegative integer')
     producer = _state.validate_producer(producer)
@@ -112,6 +181,8 @@ def plan_modules(candidates, catalog, producer, module_revision=0):
             if context['producer'] != producer or context['sha256'] != host['package_sha256']:
                 raise ValueError('Candidate core is not from this exact run/attempt/source')
         rows = _profiles.module_records(host, context['arch'], revision=module_revision)
+        if module_revision == 0:
+            _resolve_auto_module_revisions(rows, catalog, context['base'], context['minimum_os'], state=state)
         selected = _profiles.select_modules(rows, catalog, context['base'], context['minimum_os'])
         external.extend(selected['external_candidates'])
         if candidate.get('origin') != 'catalog-host':
@@ -418,7 +489,16 @@ def plan_reserved_modules(candidate_dir, host_request, catalog_url, producer, re
         if payload.get('status_code') != 200 or not isinstance(payload.get('data', {}).get('extensions'), list):
             raise ValueError('The public module catalog failed; no empty fallback')
         catalog.extend(payload['data']['extensions'])
-    plan = plan_modules(candidates, catalog, producer, module_revision=module_revision)
+    state_obj = None
+    if module_revision == 0:
+        try:
+            read_state, _ = _state.github_state_store(repository, 'runtime-v2/config/build-state.json')
+            state_obj, _ = read_state()
+        except Exception:
+            local_state = Path(__file__).parents[1] / 'config/build-state.json'
+            if local_state.is_file():
+                state_obj = json.loads(local_state.read_text())
+    plan = plan_modules(candidates, catalog, producer, module_revision=module_revision, state=state_obj)
     reserved = _state.reserve_github(plan['include'], producer, repository, Path(work_dir) / 'reservation',
                                      reconcile_records=plan['include'] if selected_only else None) if plan['include'] else {'include': [], 'diagnostics': []}
     matrix = selected_matrix(plan['include'], reserved['include'])

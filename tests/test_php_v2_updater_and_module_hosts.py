@@ -231,6 +231,78 @@ class ModulePipelineStaleBaseTests(unittest.TestCase):
         self.assertEqual(len(reqs2), 1)
         self.assertEqual(skipped2, set())
 
+    def test_resolve_auto_module_revisions_bumps_past_stale_base_and_reuses_fresh(self):
+        sha = "1" * 64
+        base_214 = {"version": "2.1.4", "runtime_sha256": sha, "devlib_sha256": sha}
+        base_215 = {"version": "2.1.5", "runtime_sha256": "2" * 64, "devlib_sha256": "3" * 64}
+        host_ctx = {
+            "type": "php",
+            "series": "8.2",
+            "abi": {
+                "module_api": 20220829,
+                "zend_extension_api": 420220829,
+                "extension_build": "API20220829,NTS",
+                "zend_extension_build": "API420220829,NTS",
+                "zts": False,
+                "debug": False,
+            },
+        }
+        rows = [{
+            "runtime_version": "v2", "os": "macos", "kind": "php-extension",
+            "name": "memcache", "recipe_name": "memcache", "version": "8.2",
+            "build_revision": 0, "arch": "arm64", "host": host_ctx, "default": True,
+        }]
+        def _cat_entry(rev, base):
+            return {
+                "name": "php-ext", "extName": "memcache", "version": "8.2",
+                "hostVersion": "8.2", "arch": "arm64", "os": "macOS",
+                "runtimeVersion": "v2", "buildRevision": rev, "hash": sha,
+                "downloadUrl": "https://dl-v2.servbay.com/macOS/extensions/arm64/php/8.2/memcache-8.2.tar.gz",
+                "config": {
+                    "module_manifest": {
+                        "schema_version": 2,
+                        "arch": "arm64",
+                        "minimum_os": "14.0",
+                        "base": base,
+                        "source_name": "memcache",
+                        "host": {**host_ctx, "version": "8.2.35", "package_sha256": sha},
+                        "provides": ["memcache"],
+                        "dependencies": [],
+                        "config_files": [],
+                        "files": [{
+                            "scope": "host",
+                            "archive_path": "memcache.so",
+                            "install_path": "lib/php/extensions/no-debug-non-zts-20220829/memcache.so",
+                            "sha256": sha,
+                            "type": "file",
+                            "mode": "0755",
+                        }],
+                    }
+                },
+            }
+        # Stale 2.1.4 in catalog (r0..r2) + build-state (r4 build-ready) -> must bump to r5
+        state = {
+            "units": {
+                "u1": {
+                    "status": "build-ready",
+                    "record": {
+                        "runtime_version": "v2", "os": "macos", "kind": "php-extension",
+                        "name": "memcache", "version": "8.2", "build_revision": 4,
+                        "arch": "arm64", "host": host_ctx,
+                    },
+                }
+            }
+        }
+        stale_catalog = [_cat_entry(0, base_214), _cat_entry(2, base_214)]
+        self.mp._resolve_auto_module_revisions(rows, stale_catalog, base_215, "14.0", state=state)
+        self.assertEqual(rows[0]["build_revision"], 5)
+
+        # Once r5 is published on base 2.1.5, auto-resolve reuses r5 instead of bumping to r6
+        rows[0]["build_revision"] = 0
+        fresh_catalog = stale_catalog + [_cat_entry(5, base_215)]
+        self.mp._resolve_auto_module_revisions(rows, fresh_catalog, base_215, "14.0", state=state)
+        self.assertEqual(rows[0]["build_revision"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

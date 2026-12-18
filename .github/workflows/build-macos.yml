@@ -246,6 +246,7 @@ jobs:
         env:
           PKG: ${{ inputs.pkg }}
           VERSION: ${{ inputs.version }}
+          RUNTIME_VERSION: ${{ inputs.runtime_version }}
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
@@ -305,7 +306,7 @@ jobs:
           if [ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]; then
             base_pkgs+=(re2c)
           fi
-          if [ "$PKG" = "postgresql" ]; then
+          if [ "$PKG" = "postgresql" ] && [ "${RUNTIME_VERSION:-v1}" != "v2" ]; then
             base_pkgs+=(boost)
           fi
           if [ "$PKG" = "caddy" ] || [ "$PKG" = "minio" ] || [ "$PKG" = "ollama" ]; then
