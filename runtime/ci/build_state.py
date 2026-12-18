@@ -248,7 +248,8 @@ def reconcile_reservations(state, producer, read_owner, now=None, *, records=Non
     for group in owners.values():
         owner, records = group["producer"], group["records"]
         try:
-            snapshot = read_owner(owner)
+            wanted = {artifact_name(record) for record in records}
+            snapshot = read_owner(owner, names=wanted) if getattr(read_owner, "_accepts_names", False) else read_owner(owner)
             run = snapshot["run"]
             if (str(run.get("id")) != owner["run_id"] or type(run.get("run_attempt")) is not int
                     or run["run_attempt"] != owner["run_attempt"] or run.get("head_sha") != owner["commit"]
@@ -700,16 +701,20 @@ def reserve_github(records, producer, repository, artifact_dir, read_state=None,
         read_state, write_state = github_state_store(repository, "runtime-v2/config/build-state.json")
     snapshots = {}
 
-    def read_owner(owner):
-        key = json.dumps(owner, sort_keys=True)
+    def read_owner(owner, names=None):
+        key = (json.dumps(owner, sort_keys=True), None if names is None else tuple(sorted(names)))
         if key not in snapshots:
             try:
-                snapshots[key] = github_owner_snapshot(repository, owner, Path(artifact_dir) / owner["run_id"] / str(owner["run_attempt"]))
+                snapshots[key] = github_owner_snapshot(
+                    repository, owner, Path(artifact_dir) / owner["run_id"] / str(owner["run_attempt"]),
+                    names=names,
+                )
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
                 snapshots[key] = error
         if isinstance(snapshots[key], Exception):
             raise snapshots[key]
         return snapshots[key]
+    read_owner._accepts_names = True
 
     def operation(state):
         reconciled = reconcile_reservations(state, producer, read_owner, now, records=reconcile_records)
