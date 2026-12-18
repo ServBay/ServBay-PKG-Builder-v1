@@ -149,6 +149,12 @@ def bootstrap(arch, env, *, os_name=None):
             verify_base(candidate, arch, os_name=os_name)
             (candidate / marker.name).write_text(json.dumps(identity, sort_keys=True) + "\n")
             os.replace(candidate, base)
+    # Runtime v2.1.5+ dylibs embed singular /Applications/ServBay/package/common/... LC_ID_DYLIB
+    # while the base archive unpacks to packages/common/...; maintain a compat symlink so
+    # configure probes and build-time tools linked against common dylibs resolve under SIP.
+    pkg_link = base / "package"
+    if not pkg_link.exists() and not pkg_link.is_symlink():
+        os.symlink("packages", pkg_link)
     print(f"devlib_version={identity['version']}")
     if env.get("GITHUB_OUTPUT"):
         with Path(env["GITHUB_OUTPUT"]).open("a") as handle:

@@ -6801,9 +6801,17 @@ build_package() {
 # Safety: Strictly relies on the presence of 'package' (v1) and 'packages' (v2) markers.
 ###
 setup_build_env() {
-    if [[ ! -d "${SERVBAY_COMMON_PATH}" || ! -f "${SERVBAY_BASE_FULL_PATH}/.bootstrap-v2.json" || -e "${SERVBAY_BASE_FULL_PATH}/package" ]]; then
+    if [[ ! -d "${SERVBAY_COMMON_PATH}" || ! -f "${SERVBAY_BASE_FULL_PATH}/.bootstrap-v2.json" ]]; then
         log_message "ERROR" "A verified public Runtime v2/Devlib base is required. Run bootstrap_base.sh first."
         return 1
+    fi
+    if [[ -e "${SERVBAY_BASE_FULL_PATH}/package" ]]; then
+        if [[ ! -L "${SERVBAY_BASE_FULL_PATH}/package" || "$(readlink "${SERVBAY_BASE_FULL_PATH}/package")" != "packages" ]]; then
+            log_message "ERROR" "A verified public Runtime v2/Devlib base is required (unexpected non-v2 ${SERVBAY_BASE_FULL_PATH}/package). Run bootstrap_base.sh first."
+            return 1
+        fi
+    else
+        ln -sfn packages "${SERVBAY_BASE_FULL_PATH}/package"
     fi
 }
 
