@@ -982,23 +982,28 @@ jobs:
             Expand-Archive -LiteralPath $sdkZip -DestinationPath $sdkDir -Force
             $sdkRoot = (Get-ChildItem -Path $sdkDir -Directory | Select-Object -First 1).FullName
 
-            # 3. Apply ServBay CVE + OpenSSL 1.1.1 patches
+            # 3. Apply ServBay CVE + OpenSSL 1.1.1 patches inside isolated git root
+            #    (otherwise git apply walks up to Builder's .git and fails to resolve work\src\...)
             $patchRoot = Join-Path $PWD "runtime-v2\patch\php$phpSeries"
             $cvePatch = Join-Path $patchRoot "cve-2026-109618-109619.patch"
             $sslPatch = Join-Path $patchRoot "php-$phpSeries.x-OpenSSL-1.1.1.patch"
             $completePatch = Join-Path $patchRoot "php$phpSeries-servbay-complete.patch"
             Push-Location $src
             $ErrorActionPreference = 'Continue'
+            & git init -q
             if (Test-Path $sslPatch) {
               Write-Host "Applying $sslPatch"
               & git apply --whitespace=nowarn --ignore-whitespace -p1 $sslPatch
+              if ($LASTEXITCODE -ne 0) { throw "Failed to apply $sslPatch" }
             } elseif (Test-Path $completePatch) {
               Write-Host "Applying $completePatch"
               & git apply --whitespace=nowarn --ignore-whitespace -p1 $completePatch
+              if ($LASTEXITCODE -ne 0) { throw "Failed to apply $completePatch" }
             }
             if (Test-Path $cvePatch) {
               Write-Host "Applying $cvePatch"
               & git apply --whitespace=nowarn --ignore-whitespace -p1 $cvePatch
+              if ($LASTEXITCODE -ne 0) { throw "Failed to apply $cvePatch" }
             }
             $ErrorActionPreference = 'Stop'
             Pop-Location
