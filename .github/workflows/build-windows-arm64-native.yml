@@ -1099,6 +1099,25 @@ jobs:
               t = t.replace("x509_store_ctx->cert", "X509_STORE_CTX_get0_cert(x509_store_ctx)")
               xp.write_text(t, encoding="utf-8")
 
+          # PHP 5.3/5.4 win32/build/config.w32 passes removed MSVC /Wp64 flag (D8021 error)
+          cfg_w32 = src / "win32/build/config.w32"
+          if cfg_w32.is_file():
+              t = cfg_w32.read_text(encoding="utf-8", errors="ignore")
+              if "/Wp64" in t:
+                  cfg_w32.write_text(t.replace("/Wp64", ""), encoding="utf-8")
+
+          # PHP 5.3/5.4/5.5 ext/phar/util.c uses stack-allocated EVP_MD_CTX md_ctx (incompatible with OpenSSL 1.1.1)
+          phar_u = src / "ext/phar/util.c"
+          if phar_u.is_file():
+              t = phar_u.read_text(encoding="utf-8", errors="ignore")
+              if "EVP_MD_CTX md_ctx;" in t:
+                  t = t.replace("EVP_MD_CTX md_ctx;", "EVP_MD_CTX *md_ctx;")
+                  t = t.replace("EVP_VerifyInit(&md_ctx, mdtype);", "md_ctx = EVP_MD_CTX_create();\n\t\t\tEVP_VerifyInit(md_ctx, mdtype);")
+                  t = t.replace("EVP_VerifyUpdate (&md_ctx,", "EVP_VerifyUpdate (md_ctx,")
+                  t = t.replace("EVP_VerifyFinal(&md_ctx,", "EVP_VerifyFinal(md_ctx,")
+                  t = t.replace("EVP_MD_CTX_cleanup(&md_ctx);", "EVP_MD_CTX_destroy(md_ctx);")
+                  phar_u.write_text(t, encoding="utf-8")
+
           # CVE patch C89 fix if it contains `|| true`
           sess = src / "ext/session/session.c"
           if sess.is_file():
