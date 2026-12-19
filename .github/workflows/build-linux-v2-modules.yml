@@ -189,7 +189,7 @@ jobs:
                   if [[ "${HOST_SERIES}" == "8.6" ]]; then
                     if [[ "${MOD_VERSION}" == "5.23.0" ]]; then
                       patch -p0 < /work/runtime-v2/patch/php8.6/phalcon-rc4.patch
-                    else
+                    elif [[ "$(printf '%s\n%s\n' "5.23.0" "${MOD_VERSION}" | sort -V | head -n 1)" != "5.23.0" ]]; then
                       patch -p0 < /work/runtime-v2/patch/php8.5/phalcon.diff
                     fi
                     sed -i "s/zval_dtor(/zval_ptr_dtor_nogc(/g" build/phalcon/phalcon.zep.c
