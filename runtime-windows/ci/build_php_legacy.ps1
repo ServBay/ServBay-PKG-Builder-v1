@@ -327,8 +327,27 @@ try {
     # --- Security patch ----------------------------------------------------
     # Applied with git rather than the SDK's patch 2.5.9, which aborts on
     # multi-hunk diffs ("Assertion failed: hunk").
+    # Cumulative backports (.1, .2, ...) coexist in $PatchDir, so resolve the
+    # exact patch for $Version from runtime-v2/config/php-backports.json when
+    # present; fall back to -Filter 'cve-*.patch' only for unregistered versions.
     Write-Step 'Applying security patch'
-    $patch = Get-ChildItem -Path $PatchDir -Filter 'cve-*.patch' -File
+    $patch = $null
+    $backportsJson = Join-Path (Split-Path (Split-Path (Split-Path $PatchDir -Parent) -Parent) -Parent) 'runtime-v2\config\php-backports.json'
+    if (Test-Path $backportsJson) {
+        $bpData = Get-Content $backportsJson -Raw | ConvertFrom-Json
+        $bpEntry = $bpData.releases.PSObject.Properties[$Version]
+        if ($bpEntry -and $bpEntry.Value.patch) {
+            $patchFileName = Split-Path $bpEntry.Value.patch -Leaf
+            $resolved = Join-Path $PatchDir $patchFileName
+            if (-not (Test-Path $resolved)) {
+                throw "Backport patch listed for $Version not found: $resolved"
+            }
+            $patch = @(Get-Item $resolved)
+        }
+    }
+    if (-not $patch) {
+        $patch = Get-ChildItem -Path $PatchDir -Filter 'cve-*.patch' -File
+    }
     if (-not $patch) { throw "No cve-*.patch in $PatchDir" }
     foreach ($p in $patch) {
         Write-Host "    $($p.Name)"

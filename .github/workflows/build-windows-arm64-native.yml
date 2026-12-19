@@ -954,7 +954,18 @@ jobs:
             # 3. Apply ServBay CVE + OpenSSL 1.1.1 patches inside isolated git root
             #    (otherwise git apply walks up to Builder's .git and fails to resolve work\src\...)
             $patchRoot = Join-Path $PWD "runtime-v2\patch\php$phpSeries"
-            $cvePatch = Join-Path $patchRoot "cve-2026-109618-109619.patch"
+            $cvePatch = Join-Path $patchRoot "cve-2026-security-backport-2.patch"
+            $backportsJson = Join-Path $PWD "runtime-v2\config\php-backports.json"
+            if (Test-Path $backportsJson) {
+              $bpData = Get-Content $backportsJson -Raw | ConvertFrom-Json
+              $bpEntry = $bpData.releases.PSObject.Properties[$env:VERSION]
+              if ($bpEntry -and $bpEntry.Value.patch) {
+                $cvePatch = Join-Path $PWD ("runtime-v2\patch\" + ($bpEntry.Value.patch -replace '/', '\'))
+              }
+            }
+            if (-not (Test-Path $cvePatch)) {
+              $cvePatch = Join-Path $patchRoot "cve-2026-109618-109619.patch"
+            }
             $sslPatch = Join-Path $patchRoot "php-$phpSeries.x-OpenSSL-1.1.1.patch"
             $completePatch = Join-Path $patchRoot "php$phpSeries-servbay-complete.patch"
             Push-Location $src

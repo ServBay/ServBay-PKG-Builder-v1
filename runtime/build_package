@@ -4996,6 +4996,11 @@ _build_php_mod_psr() {
 ###
 _get_php_build_config() {
     local version_major=$1
+    local full_version=${2:-}
+    local cve_patch="cve-2026-security-backport-2.patch"
+    if [[ "$full_version" == *.1 ]]; then
+        cve_patch="cve-2026-109618-109619.patch"
+    fi
     
     PHP_CONFIGURE_ARGS=()
     PHP_PATCHES=()
@@ -5048,7 +5053,7 @@ _get_php_build_config() {
             PHP_CONFIGURE_ARGS+=( "${php53_common_args[@]}" )
             PHP_PATCHES=(
                 "php5.3/php5.3-servbay-complete.patch:p1"
-                "php5.3/cve-2026-109618-109619.patch:p1"
+                "php5.3/${cve_patch}:p1"
             )
             PHP_POST_BUILD_CMDS=( 'LDFLAGS="${LDFLAGS} -lresolv" make -j${CPU_NUMBER}' )
 
@@ -5081,7 +5086,7 @@ _get_php_build_config() {
             PHP_CONFIGURE_ARGS+=( "${php54_common_args[@]}" )
             PHP_PATCHES=(
                 "php5.4/php5.4-servbay-complete.patch:p1"
-                "php5.4/cve-2026-109618-109619.patch:p1"
+                "php5.4/${cve_patch}:p1"
             )
             PHP_POST_BUILD_CMDS=( 'LDFLAGS="${LDFLAGS} -lresolv" make -j${CPU_NUMBER}' )
 
@@ -5114,7 +5119,7 @@ _get_php_build_config() {
             PHP_CONFIGURE_ARGS+=( "${php55_common_args[@]}" )
             PHP_PATCHES=(
                 "php5.5/php5.5-servbay-complete.patch:p1"
-                "php5.5/cve-2026-109618-109619.patch:p1"
+                "php5.5/${cve_patch}:p1"
             )
             PHP_POST_BUILD_CMDS=( 'LDFLAGS="${LDFLAGS} -lresolv" make -j${CPU_NUMBER}' )
 
@@ -5136,7 +5141,7 @@ _get_php_build_config() {
                 "php5.6/php-5.6.x-OpenSSL-1.1.1.patch:p1" "php5.6/php-mbstring-onig.6.9.patch:p0"
                 "php5.6/mbstring.patch:p0" "php5.6/opcache.patch:p1"
                 "php-openssl3/openssl.patch:p1" "php7.1/icu.patch:p1" "php5.6/php5.6-macos-compile-fixes.patch:p0"
-                "php5.6/cve-2026-109618-109619.patch:p1"
+                "php5.6/${cve_patch}:p1"
                 "php5.6/gd-configure-runtime-test.patch:p1"
                 "php5.6/tidy-buffio-header.patch:p1"
             )
@@ -5146,7 +5151,7 @@ _get_php_build_config() {
         "7.0")
             PHP_CONFIGURE_ARGS=( "${common_args[@]}" "--with-gd" "--with-jpeg-dir=${SERVBAY_COMMON_PATH}" "--with-png-dir=${SERVBAY_COMMON_PATH}" "--with-freetype-dir=${SERVBAY_PACKAGE_FULL_PATH}" "--with-webp-dir=${SERVBAY_COMMON_PATH}" "--with-icu-dir=${SERVBAY_PACKAGE_FULL_PATH}" "--with-libedit=$(_php_sdk_path)/usr" "--with-onig=${SERVBAY_COMMON_PATH}" )
             PHP_PRE_BUILD_CMDS=( "_ensure_freetype_config" )
-            PHP_PATCHES=( "php-openssl3/openssl.patch:p1" "php7.0/icu.patch:p0" "php7.0/icu-2.patch:p1" "php7.0/onig.patch:p0" "php7.0/cve-2026-109618-109619.patch:p1" "php7.0/gd-configure-runtime-test.patch:p1" "php7.0/zend-sprintf-cxx-linkage.patch:p1" "php7.0/tidy-buffio-header.patch:p1" "php7.0/readdir-r-posix-form.patch:p1" )
+            PHP_PATCHES=( "php-openssl3/openssl.patch:p1" "php7.0/icu.patch:p0" "php7.0/icu-2.patch:p1" "php7.0/onig.patch:p0" "php7.0/${cve_patch}:p1" "php7.0/gd-configure-runtime-test.patch:p1" "php7.0/zend-sprintf-cxx-linkage.patch:p1" "php7.0/tidy-buffio-header.patch:p1" "php7.0/readdir-r-posix-form.patch:p1" )
             PHP_MODS=( [phpredis]="5.3.7" [memcache]="4.0.5.2" [memcached]="3.1.5" [xdebug]="2.5.5" [apcu]="5.1.22" [mongodb]="1.7.5" [scws]="1.2.4-pre" [imagick]="3.7.0" [swoole]="4.3.6" [phalcon]="3.4.5" )
             ;;
         "7.1")
@@ -5154,7 +5159,7 @@ _get_php_build_config() {
             PHP_PRE_BUILD_CMDS=( "_ensure_freetype_config" )
             # The ICU patch is x86_64-only, but the CVE patch applies to both arches.
             # PHP 7.1 predates OpenSSL 3: RSA_SSLV23_PADDING no longer exists.
-            PHP_PATCHES=( "php7.1/cve-2026-109618-109619.patch:p1" "php-openssl3/openssl.patch:p1" "php7.1/gd-configure-runtime-test.patch:p1" "php7.1/zend-sprintf-cxx-linkage.patch:p1" )
+            PHP_PATCHES=( "php7.1/${cve_patch}:p1" "php-openssl3/openssl.patch:p1" "php7.1/gd-configure-runtime-test.patch:p1" "php7.1/zend-sprintf-cxx-linkage.patch:p1" )
             # The ICU guard is selected on U_ICU_VERSION_MAJOR_NUM, not on the
             # architecture, so arm64 needs it too.
             PHP_PATCHES+=( "php7.1/icu.patch:p1" "php7.1/readdir-r-posix-form.patch:p1" )
@@ -5165,7 +5170,7 @@ _get_php_build_config() {
             PHP_PRE_BUILD_CMDS=( "_ensure_freetype_config" )
             # The ICU patch is x86_64-only, but the CVE patch applies to both arches.
             # PHP 7.2 predates OpenSSL 3: RSA_SSLV23_PADDING no longer exists.
-            PHP_PATCHES=( "php7.2/cve-2026-109618-109619.patch:p1" "php-openssl3/openssl.patch:p1" "php7.2/gd-configure-runtime-test.patch:p1" "php7.2/zend-sprintf-cxx-linkage.patch:p1" )
+            PHP_PATCHES=( "php7.2/${cve_patch}:p1" "php-openssl3/openssl.patch:p1" "php7.2/gd-configure-runtime-test.patch:p1" "php7.2/zend-sprintf-cxx-linkage.patch:p1" )
             # The ICU guard is selected on U_ICU_VERSION_MAJOR_NUM, not on the
             # architecture, so arm64 needs it too.
             PHP_PATCHES+=( "php7.2/icu.patch:p1" "php7.2/readdir-r-posix-form.patch:p1" )
@@ -5181,7 +5186,7 @@ _get_php_build_config() {
             PHP_PRE_BUILD_CMDS=( "_ensure_freetype_config" )
             # The ICU patch is x86_64-only, but the CVE patch applies to both arches.
             # PHP 7.3 predates OpenSSL 3: RSA_SSLV23_PADDING no longer exists.
-            PHP_PATCHES=( "php7.3/cve-2026-109618-109619.patch:p1" "php-openssl3/openssl.patch:p1" "php7.3/gd-configure-runtime-test.patch:p1" "php7.3/zend-sprintf-cxx-linkage.patch:p1" )
+            PHP_PATCHES=( "php7.3/${cve_patch}:p1" "php-openssl3/openssl.patch:p1" "php7.3/gd-configure-runtime-test.patch:p1" "php7.3/zend-sprintf-cxx-linkage.patch:p1" )
             # The ICU guard is selected on U_ICU_VERSION_MAJOR_NUM, not on the
             # architecture, so arm64 needs it too.
             PHP_PATCHES+=( "php7.3/icu.patch:p1" "php7.3/readdir-r-posix-form.patch:p1" )
@@ -5191,7 +5196,7 @@ _get_php_build_config() {
             PHP_CONFIGURE_ARGS=( "${common_args[@]}" "--enable-gd" "--with-jpeg" "--with-webp" "--with-freetype" "--with-sodium=${SERVBAY_COMMON_PATH}" "--with-external-pcre=${SERVBAY_COMMON_PATH}" )
             # EOL branch: official minimal source-backport (php-src 712e60f9ed).
             # PHP 7.4 predates OpenSSL 3: RSA_SSLV23_PADDING no longer exists.
-            PHP_PATCHES=( "php7.4/cve-2026-109618-109619.patch:p1" "php7.4/gd-configure-runtime-test.patch:p1" "php-openssl3/openssl.patch:p1" )
+            PHP_PATCHES=( "php7.4/${cve_patch}:p1" "php7.4/gd-configure-runtime-test.patch:p1" "php-openssl3/openssl.patch:p1" )
             # 7.4's ext/standard/dns.c calls dn_expand/dn_skipname, which live in
             # libresolv as res_9_*; without this the CLI and FPM links fail with
             # "Undefined symbols ... _res_9_dn_expand". The 5.x branches already
@@ -5213,7 +5218,7 @@ _get_php_build_config() {
             # EOL branch: official minimal source-backport (php-src 82f8f31b16).
             # PHP 8.0 predates OpenSSL 3 support: RSA_SSLV23_PADDING was removed in
             # 3.x, so ext/openssl fails to compile against the 3.2 base.
-            PHP_PATCHES=( "php8.0/cve-2026-109618-109619.patch:p1" "php-openssl3/openssl.patch:p1" )
+            PHP_PATCHES=( "php8.0/${cve_patch}:p1" "php-openssl3/openssl.patch:p1" )
             # swoole 6.x requires PHP 8.1+ (zend_fibers.h); 5.1.x is the newest
             # line that still builds against 8.0. xdebug 3.1.6/3.3.1 declare
             # xdebug_*_minit() with an empty parameter list and fail on 8.0 with
@@ -5229,7 +5234,7 @@ _get_php_build_config() {
         "8.1")
             PHP_CONFIGURE_ARGS=( "${common_args[@]}" "--enable-gd" "--with-jpeg" "--with-webp" "--with-freetype" "--with-sodium=${SERVBAY_COMMON_PATH}" )
             # EOL branch: official minimal source-backport (php-src 1d7dec178a).
-            PHP_PATCHES=( "php8.1/cve-2026-109618-109619.patch:p1" )
+            PHP_PATCHES=( "php8.1/${cve_patch}:p1" )
             PHP_MODS=( [phpredis]="6.2.0" [memcache]="8.0" [memcached]="3.2.0" [xdebug]="3.4.3" [apcu]="5.1.22" [mongodb]="1.19.1" [scws]="1.2.4-pre" [imagick]="3.7.0" [swoole]="6.1.6" [phalcon]="5.9.3" )
             ;;
         "8.2"|"8.3")
@@ -5285,7 +5290,7 @@ build_php() {
     local version_major=$(echo "$version" | awk -F. '{print $1"."$2}')
 
     # 1. Get the build plan by populating global arrays.
-    _get_php_build_config "$version_major"
+    _get_php_build_config "$version_major" "$version"
     
     # 2. Determine the installation prefix.
     local prefix

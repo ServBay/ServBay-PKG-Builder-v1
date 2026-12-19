@@ -55,6 +55,61 @@
       "source_version": "8.1.34",
       "patch": "php8.1/cve-2026-109618-109619.patch",
       "patch_sha256": "5bd88c386523dde98fefaa7bac97ec80f754b84cc58d6511c01dfde39ce1fbe2"
+    },
+    "5.3.29.2": {
+      "source_version": "5.3.29",
+      "patch": "php5.3/cve-2026-security-backport-2.patch",
+      "patch_sha256": "2bea9c878fe6ff89c852ebf809b62708f25c24505b7b11c43de1a419cb98f8bb"
+    },
+    "5.4.45.2": {
+      "source_version": "5.4.45",
+      "patch": "php5.4/cve-2026-security-backport-2.patch",
+      "patch_sha256": "86a846bdf697d641af3b850ac3b42d7e1613030de5f6378d6f878018893fa9a9"
+    },
+    "5.5.38.2": {
+      "source_version": "5.5.38",
+      "patch": "php5.5/cve-2026-security-backport-2.patch",
+      "patch_sha256": "c5ce0590fd2636d5f1ba4d66aef1282704567e7746f23bf10b2fb77b81d6b5d2"
+    },
+    "5.6.40.2": {
+      "source_version": "5.6.40",
+      "patch": "php5.6/cve-2026-security-backport-2.patch",
+      "patch_sha256": "353be57d117216d523cfcdfeda20e554eb363e3a3ea960d644495f7861971cdf"
+    },
+    "7.0.33.2": {
+      "source_version": "7.0.33",
+      "patch": "php7.0/cve-2026-security-backport-2.patch",
+      "patch_sha256": "2a575299edf1c3878f9e23c49267e14c50c816a682875502c9c11c022c44f11f"
+    },
+    "7.1.33.2": {
+      "source_version": "7.1.33",
+      "patch": "php7.1/cve-2026-security-backport-2.patch",
+      "patch_sha256": "04d50e02ee6df7dc23355617a4823e571fc9bce9667c31a279fad0c4483ca51c"
+    },
+    "7.2.34.2": {
+      "source_version": "7.2.34",
+      "patch": "php7.2/cve-2026-security-backport-2.patch",
+      "patch_sha256": "308dd22c3835406e70631af848e0d04b55dcdd05a903684cc57fd06b75270f58"
+    },
+    "7.3.33.2": {
+      "source_version": "7.3.33",
+      "patch": "php7.3/cve-2026-security-backport-2.patch",
+      "patch_sha256": "5fb1cbbab8e473e4e11d59c8db9ec2057c27ac15d426de6d61c0fe35865e57f0"
+    },
+    "7.4.33.2": {
+      "source_version": "7.4.33",
+      "patch": "php7.4/cve-2026-security-backport-2.patch",
+      "patch_sha256": "761d412885c9f3f6bc70db4c35d04915e0ffb42cd5c3332e1aa364c93771be28"
+    },
+    "8.0.30.2": {
+      "source_version": "8.0.30",
+      "patch": "php8.0/cve-2026-security-backport-2.patch",
+      "patch_sha256": "a44f7b1ea0e4c8f48420638da908ca42b810695a9d42e0c2a02167b41b0449b8"
+    },
+    "8.1.34.2": {
+      "source_version": "8.1.34",
+      "patch": "php8.1/cve-2026-security-backport-2.patch",
+      "patch_sha256": "c8850b8fbab3d29e1c862a9fa2987ff8f559238dec05f3ab9f50d275484b8407"
     }
   }
 }
