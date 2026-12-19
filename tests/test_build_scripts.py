@@ -303,6 +303,12 @@ patch() { print -r -- "real-patch $*" >> "$TRACE"; command /usr/bin/patch "$@"; 
         configure = build_php.index('./configure --prefix="${prefix}"')
         self.assertLess(li, configure, "LIBS must be exported before configure")
 
+        # 7.4 also calls _res_9_* symbols from ext/standard/dns.c and lost its
+        # make-time -lresolv when 5.6-7.3 moved to pre-configure LIBS.
+        php74_guard = build_php.index('elif [[ "$version_major" == "7.4" ]]; then')
+        php74_libs = build_php.index('export LIBS="${LIBS} -lresolv"', php74_guard)
+        self.assertLess(php74_libs, configure, "7.4 LIBS=-lresolv must be exported before configure")
+
         # 5.3-5.5 already work with the make-time LDFLAGS form; keep it.
         config = self._extract_shell_function(script, "_get_php_build_config")
         for major in ("5.3", "5.4", "5.5"):

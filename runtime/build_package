@@ -5197,10 +5197,9 @@ _get_php_build_config() {
             # EOL branch: official minimal source-backport (php-src 712e60f9ed).
             # PHP 7.4 predates OpenSSL 3: RSA_SSLV23_PADDING no longer exists.
             PHP_PATCHES=( "php7.4/${cve_patch}:p1" "php7.4/gd-configure-runtime-test.patch:p1" "php-openssl3/openssl.patch:p1" )
-            # 7.4's ext/standard/dns.c calls dn_expand/dn_skipname, which live in
-            # libresolv as res_9_*; without this the CLI and FPM links fail with
-            # "Undefined symbols ... _res_9_dn_expand". The 5.x branches already
-            # carry the same flag.
+            # 7.4's ext/standard/dns.c calls dn_expand/dn_skipname/res_nsearch,
+            # which live in libresolv as res_9_*. build_php exports -lresolv in
+            # LIBS before configure so it is folded into the Makefile link line.
             PHP_POST_BUILD_CMDS=()
             # The dispatcher compiles everything at -O3. php 7.4 does not
             # survive that with the current clang on x86_64: cli/php links
@@ -5339,6 +5338,11 @@ build_php() {
     # hand it to configure, which folds LIBS into the generated link line.
     if [[ "$version_major" =~ ^(5.6|7.0|7.1|7.2|7.3)$ ]]; then
         export LIBS="${LIBS} ${SERVBAY_COMMON_LIB_PATH}/libiconv.dylib ${SERVBAY_COMMON_LIB_PATH}/libtidy.dylib ${SERVBAY_COMMON_LIB_PATH}/libldap.dylib -lresolv"
+    elif [[ "$version_major" == "7.4" ]]; then
+        # 7.4's ext/standard/dns.c calls dn_expand/dn_skipname/res_nsearch,
+        # which live in macOS libresolv as _res_9_*; configure must see
+        # -lresolv in LIBS so it is folded into the generated link line.
+        export LIBS="${LIBS} -lresolv"
     fi
 
     # 6. Configure PHP.
