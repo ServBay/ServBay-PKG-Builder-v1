@@ -60,6 +60,25 @@ class CvePatchPortabilityTests(unittest.TestCase):
                 self.assertTrue(v1_copy.is_file(), f"missing runtime/patch copy for {version}")
                 self.assertEqual(v1_copy.read_bytes(), patch_path.read_bytes(), f"v1/v2 drift for {version}")
 
+    def test_dot2_patches_preserve_c_brace_balance(self):
+        unbalanced = []
+        for patch in sorted(V2_PATCH_ROOT.glob("php*/cve-2026-security-backport-2.patch")):
+            cur = None
+            deltas = {}
+            for line in patch.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("+++ b/"):
+                    cur = line[6:]
+                    deltas.setdefault(cur, 0)
+                elif cur and cur.endswith((".c", ".h")):
+                    if line.startswith("+") and not line.startswith("+++"):
+                        deltas[cur] += line[1:].count("{") - line[1:].count("}")
+                    elif line.startswith("-") and not line.startswith("---"):
+                        deltas[cur] -= line[1:].count("{") - line[1:].count("}")
+            for rel, delta in deltas.items():
+                if delta != 0:
+                    unbalanced.append(f"{patch.relative_to(ROOT)} -> {rel}: brace delta {delta:+d}")
+        self.assertEqual(unbalanced, [], "\n".join(unbalanced))
+
 
 if __name__ == "__main__":
     unittest.main()

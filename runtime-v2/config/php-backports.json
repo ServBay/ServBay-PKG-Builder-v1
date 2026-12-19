@@ -79,32 +79,32 @@
     "7.0.33.2": {
       "source_version": "7.0.33",
       "patch": "php7.0/cve-2026-security-backport-2.patch",
-      "patch_sha256": "2a575299edf1c3878f9e23c49267e14c50c816a682875502c9c11c022c44f11f"
+      "patch_sha256": "b82843742dfd24ff6e2f991068db1429427398538141c8bbb468bdccd1655225"
     },
     "7.1.33.2": {
       "source_version": "7.1.33",
       "patch": "php7.1/cve-2026-security-backport-2.patch",
-      "patch_sha256": "04d50e02ee6df7dc23355617a4823e571fc9bce9667c31a279fad0c4483ca51c"
+      "patch_sha256": "eac5a965060d3c74b9e517a63d5ca208319f8f3de03ba77fd5734afe075ce0f0"
     },
     "7.2.34.2": {
       "source_version": "7.2.34",
       "patch": "php7.2/cve-2026-security-backport-2.patch",
-      "patch_sha256": "308dd22c3835406e70631af848e0d04b55dcdd05a903684cc57fd06b75270f58"
+      "patch_sha256": "9ac22e7e3056e7b2f51b2230f3c199ad14e8cb8ae9e2be2b867a2fdf8a39cba4"
     },
     "7.3.33.2": {
       "source_version": "7.3.33",
       "patch": "php7.3/cve-2026-security-backport-2.patch",
-      "patch_sha256": "5fb1cbbab8e473e4e11d59c8db9ec2057c27ac15d426de6d61c0fe35865e57f0"
+      "patch_sha256": "10a9ebd30b95b371becdaa8b1c275b6e28dfd70255faa8058a17e1e4841d913f"
     },
     "7.4.33.2": {
       "source_version": "7.4.33",
       "patch": "php7.4/cve-2026-security-backport-2.patch",
-      "patch_sha256": "761d412885c9f3f6bc70db4c35d04915e0ffb42cd5c3332e1aa364c93771be28"
+      "patch_sha256": "6c025ee03133104a4c4c3f60f245af3413593aee1f67a3d5a0e3e48f4b94b29e"
     },
     "8.0.30.2": {
       "source_version": "8.0.30",
       "patch": "php8.0/cve-2026-security-backport-2.patch",
-      "patch_sha256": "a44f7b1ea0e4c8f48420638da908ca42b810695a9d42e0c2a02167b41b0449b8"
+      "patch_sha256": "1629a05de82c8d33359bb198650919b4d549f541c4411314b974285601e6c065"
     },
     "8.1.34.2": {
       "source_version": "8.1.34",
