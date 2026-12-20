@@ -27,7 +27,7 @@ export PKG_CONFIG_PATH="${OPENSSL_PREFIX}/lib/pkgconfig:${COMMON}/lib/pkgconfig"
 export CPPFLAGS="-I${COMMON}/include -I${OPENSSL_PREFIX}/include"
 export CFLAGS="-O2 -fPIC ${CPPFLAGS}"
 export CXXFLAGS="-O2 -fPIC ${CPPFLAGS}"
-export LDFLAGS="-L${COMMON}/lib -L${OPENSSL_PREFIX}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,-rpath-link,${OPENSSL_PREFIX}/lib -Wl,--enable-new-dtags"
+export LDFLAGS="-L${COMMON}/lib -L${OPENSSL_PREFIX}/lib -Wl,-rpath-link,${COMMON}/lib -Wl,-rpath-link,${OPENSSL_PREFIX}/lib -Wl,--disable-new-dtags"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -88,7 +88,7 @@ for dirpath, _, names in os.walk(str(scan_root)):
             cands = []
             if ".so" in p.name:
                 cands.append("$ORIGIN")
-            for sub in ("lib", "lib/private", "lib/mysqlrouter/private", "lib64"):
+            for sub in ("lib", "lib/private", "lib/mysqlrouter", "lib/mysqlrouter/private", "lib64"):
                 sub_dir = scan_root / sub
                 if sub_dir.is_dir():
                     cands.append(rel_origin(p.parent, sub_dir))
@@ -104,17 +104,20 @@ for dirpath, _, names in os.walk(str(scan_root)):
             if rel_openssl.startswith("$ORIGIN/"):
                 cands.append("$ORIGIN/../" + rel_openssl[len("$ORIGIN/"):])
             ordered = list(dict.fromkeys(cands))
-            r = subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], stderr=subprocess.PIPE, universal_newlines=True)
+            # Use --force-rpath (DT_RPATH, takes precedence over LD_LIBRARY_PATH) so
+            # package-private libraries (e.g. MySQL 8.4/9.x abseil/protobuf, PG libpq)
+            # can NEVER be shadowed even if a legacy caller sets LD_LIBRARY_PATH=common/lib.
+            r = subprocess.run(["patchelf", "--force-rpath", "--set-rpath", ":".join(ordered), str(p)], stderr=subprocess.PIPE, universal_newlines=True)
             if r.returncode != 0:
                 if "SHT_NOTE" in (r.stderr or ""):
                     subprocess.run(["objcopy", "--remove-section=.note.gnu.property", str(p)], stderr=subprocess.DEVNULL)
-                    subprocess.run(["patchelf", "--set-rpath", ":".join(ordered), str(p)], check=True)
+                    subprocess.run(["patchelf", "--force-rpath", "--set-rpath", ":".join(ordered), str(p)], check=True)
                 else:
                     raise subprocess.CalledProcessError(r.returncode, r.args, stderr=r.stderr)
             count += 1
         if not (mode & 0o200):
             os.chmod(str(p), mode)
-print(f"Stripped & rewrote DT_RUNPATH on {count} ELF binaries under {scan_root}")
+print(f"Stripped & rewrote DT_RPATH on {count} ELF binaries under {scan_root}")
 PY
 }
 

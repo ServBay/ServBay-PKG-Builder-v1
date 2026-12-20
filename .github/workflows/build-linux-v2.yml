@@ -176,9 +176,10 @@ jobs:
             done
           fi
           if [[ "${PKG_NAME}" == "mongodb" ]]; then
-            # RHEL 8 MongoDB prebuilt binaries link libssl.so.1.1 & libcrypto.so.1.1 (absent on Ubuntu 22.04/24.04).
-            # Bundle Rocky 8's OpenSSL 1.1.1 libs into mongodb/<series>/lib and set $ORIGIN RUNPATH
-            # so MongoDB stays glibc<=2.28 AND self-contained on every Linux distro.
+            # RHEL 8 MongoDB prebuilt binaries link libssl.so.1.1, libcrypto.so.1.1, liblzma.so.5
+            # (absent on Ubuntu 22.04/24.04) plus libcurl.so.4 (provided by ServBay common/lib).
+            # Bundle Rocky 8's OpenSSL 1.1.1/lzma into mongodb/<series>/lib and write $ORIGIN DT_RPATH
+            # covering both ../lib and ../../../common/lib so MongoDB works standalone with or without LD_LIBRARY_PATH.
             series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
             mongo_dir="${PWD}/staged/mongodb/${series}"
             mkdir -p "${mongo_dir}/lib"
@@ -190,12 +191,34 @@ jobs:
             for bin in "${mongo_dir}"/bin/*; do
               [[ -f "${bin}" && ! -L "${bin}" ]] || continue
               if head -c 4 "${bin}" | grep -q $'\x7fELF'; then
-                patchelf --set-rpath '$ORIGIN/../lib' "${bin}"
+                patchelf --force-rpath --set-rpath '$ORIGIN/../lib:$ORIGIN/../../../common/lib:$ORIGIN/../../../common/openssl/3.5/lib:$ORIGIN/../../../../common/lib:$ORIGIN/../../../../common/openssl/3.5/lib' "${bin}"
               fi
             done
-            patchelf --set-rpath '$ORIGIN' "${mongo_dir}/lib/libssl.so.1.1"
-            patchelf --set-rpath '$ORIGIN' "${mongo_dir}/lib/libcrypto.so.1.1"
-            patchelf --set-rpath '$ORIGIN' "${mongo_dir}/lib/liblzma.so.5"
+            patchelf --force-rpath --set-rpath '$ORIGIN' "${mongo_dir}/lib/libssl.so.1.1"
+            patchelf --force-rpath --set-rpath '$ORIGIN' "${mongo_dir}/lib/libcrypto.so.1.1"
+            patchelf --force-rpath --set-rpath '$ORIGIN' "${mongo_dir}/lib/liblzma.so.5"
+          fi
+          if [[ "${PKG_NAME}" == "mongotools" ]]; then
+            # RHEL 8 mongotools prebuilt binaries link libgssapi_krb5.so.2 / libkrb5.so.3 (in common/lib).
+            for bin in "${PWD}"/staged/mongotools/bin/*; do
+              [[ -f "${bin}" && ! -L "${bin}" ]] || continue
+              if head -c 4 "${bin}" | grep -q $'\x7fELF'; then
+                patchelf --force-rpath --set-rpath '$ORIGIN/../../common/lib:$ORIGIN/../../common/openssl/3.5/lib:$ORIGIN/../../../common/lib:$ORIGIN/../../../common/openssl/3.5/lib' "${bin}"
+              fi
+            done
+          fi
+          if [[ "${PKG_NAME}" == "dotnetsdk" ]]; then
+            # .NET SDK dlopen()s libicuuc.so / libssl.so.3 at runtime; give dotnet and native shims
+            # $ORIGIN DT_RPATH to ServBay common/lib so dotnet runs on minimal Linux distros without LD_LIBRARY_PATH.
+            series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
+            [[ "${PKG_VERSION}" == "2.1.202" ]] && series="2.0"
+            dn_dir="${PWD}/staged/dotnetsdk/${series}"
+            if [[ -f "${dn_dir}/dotnet" ]]; then
+              patchelf --force-rpath --set-rpath '$ORIGIN:$ORIGIN/../../common/lib:$ORIGIN/../../common/openssl/3.5/lib:$ORIGIN/../../../common/lib:$ORIGIN/../../../common/openssl/3.5/lib' "${dn_dir}/dotnet"
+            fi
+            find "${dn_dir}/shared/Microsoft.NETCore.App" -maxdepth 2 -type f \( -name '*System.Globalization.Native.so' -o -name '*System.Security.Cryptography.Native.OpenSsl.so' \) | while IFS= read -r so; do
+              patchelf --force-rpath --set-rpath '$ORIGIN:$ORIGIN/../../../../../common/lib:$ORIGIN/../../../../../common/openssl/3.5/lib:$ORIGIN/../../../../../../common/lib:$ORIGIN/../../../../../../common/openssl/3.5/lib' "${so}"
+            done
           fi
           python3 - <<'PY'
           import json
@@ -317,23 +340,91 @@ jobs:
             --runtime-common "${SERVBAY_BASE_FULL_PATH}/packages/common" \
             --output-dir out \
             "${extra_pack_args[@]}"
-          if [[ "${PKG_NAME}" == "php" ]]; then
-            series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
-            ln -sfn "${SERVBAY_BASE_FULL_PATH}/packages/common" staged/common
-            if [[ "${BUNDLE_DEFAULT_PHP_MODULES}" != "false" ]]; then
-              ext_dir="$(find "staged/php/${series}/lib/php/extensions" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
-              loaded="$(unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -d "extension_dir=${ext_dir}" -d extension=memcache.so -d extension=memcached.so -d extension=redis.so -m 2>&1)"
-              rm -f staged/common
-              echo "${loaded}"
-              echo "${loaded}" | grep -qi "Unable to load" && { echo "::error::Default PECL extension failed to load!" >&2; exit 1; }
-              for mod in memcache memcached redis; do
-                echo "${loaded}" | grep -qx "${mod}" || { echo "::error::Missing loaded default module: ${mod}" >&2; exit 1; }
-              done
-            else
-              (unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -v && "staged/php/${series}/bin/php" -n -m)
-              rm -f staged/common
-            fi
-          fi
+          ln -sfn "${SERVBAY_BASE_FULL_PATH}/packages/common" staged/common
+          trap 'rm -f staged/common' EXIT
+          COMMON_LIB="${SERVBAY_BASE_FULL_PATH}/packages/common/lib"
+          series="$(echo "${PKG_VERSION}" | awk -F. '{print $1"."$2}')"
+          major="${PKG_VERSION%%.*}"
+          run_dual_smoke() {
+            echo "==> Smoke (clean, NO LD_LIBRARY_PATH): $*"
+            (unset LD_LIBRARY_PATH; "$@")
+            echo "==> Smoke (legacy LD_LIBRARY_PATH=common/lib): $*"
+            LD_LIBRARY_PATH="${COMMON_LIB}" "$@"
+          }
+          case "${PKG_NAME}" in
+            php)
+              if [[ "${BUNDLE_DEFAULT_PHP_MODULES}" != "false" ]]; then
+                ext_dir="$(find "staged/php/${series}/lib/php/extensions" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+                for mode in clean ld_lp; do
+                  if [[ "${mode}" == "clean" ]]; then
+                    loaded="$(unset LD_LIBRARY_PATH; "staged/php/${series}/bin/php" -n -d "extension_dir=${ext_dir}" -d extension=memcache.so -d extension=memcached.so -d extension=redis.so -m 2>&1)"
+                  else
+                    loaded="$(LD_LIBRARY_PATH="${COMMON_LIB}" "staged/php/${series}/bin/php" -n -d "extension_dir=${ext_dir}" -d extension=memcache.so -d extension=memcached.so -d extension=redis.so -m 2>&1)"
+                  fi
+                  echo "${loaded}"
+                  echo "${loaded}" | grep -qi "Unable to load" && { echo "::error::Default PECL extension failed to load (${mode})!" >&2; exit 1; }
+                  for mod in memcache memcached redis; do
+                    echo "${loaded}" | grep -qx "${mod}" || { echo "::error::Missing loaded default module (${mode}): ${mod}" >&2; exit 1; }
+                  done
+                done
+              else
+                run_dual_smoke "staged/php/${series}/bin/php" -n -v
+              fi
+              ;;
+            mysql)
+              run_dual_smoke "staged/mysql/${series}/bin/mysqld" --version
+              ;;
+            mariadb)
+              run_dual_smoke "staged/mariadb/${series}/bin/mariadbd" --version
+              ;;
+            postgresql)
+              run_dual_smoke "staged/postgresql/${major}/bin/postgres" -V
+              run_dual_smoke "staged/postgresql/${major}/bin/initdb" --version
+              run_dual_smoke "staged/postgresql/${major}/bin/psql" --version
+              ;;
+            mongodb)
+              run_dual_smoke "staged/mongodb/${series}/bin/mongod" --version
+              ;;
+            mongotools)
+              run_dual_smoke "staged/mongotools/bin/mongodump" --version
+              ;;
+            dotnetsdk)
+              dn_series="${series}"
+              [[ "${PKG_VERSION}" == "2.1.202" ]] && dn_series="2.0"
+              run_dual_smoke "staged/dotnetsdk/${dn_series}/dotnet" --info
+              ;;
+            python)
+              py_bin="staged/python/${series}/bin/python${series}"
+              if [[ "${series}" == 2.* ]]; then
+                run_dual_smoke "${py_bin}" -c "import ssl, sqlite3; print(ssl.OPENSSL_VERSION)"
+              else
+                run_dual_smoke "${py_bin}" -c "import ssl, sqlite3, readline; print(ssl.OPENSSL_VERSION)"
+              fi
+              ;;
+            ruby)
+              run_dual_smoke "staged/ruby/${series}/bin/ruby" -ropenssl -e "puts OpenSSL::OPENSSL_VERSION"
+              ;;
+            nginx)
+              run_dual_smoke "staged/nginx/sbin/nginx" -V
+              ;;
+            apache)
+              run_dual_smoke "staged/apache/sbin/httpd" -v
+              ;;
+            redis)
+              run_dual_smoke "staged/redis/${series}/bin/redis-server" --version
+              ;;
+            memcached)
+              run_dual_smoke "staged/memcached/bin/memcached" -V
+              ;;
+            git)
+              run_dual_smoke "staged/git/bin/git" --version
+              ;;
+            mono)
+              run_dual_smoke "staged/mono/${series}/bin/mono" --version
+              ;;
+          esac
+          rm -f staged/common
+          trap - EXIT
 
       - uses: actions/upload-artifact@v4
         with:

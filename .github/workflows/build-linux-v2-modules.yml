@@ -358,7 +358,7 @@ jobs:
                 cp modules/*.so /work/mod-stage/
                 for f in /work/mod-stage/*.so; do
                   strip --strip-unneeded "$f" || true
-                  patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../../../../../common/lib:\$ORIGIN/../../../../../common/openssl/3.5/lib" "$f"
+                  patchelf --force-rpath --set-rpath "\$ORIGIN:\$ORIGIN/../../../../../common/lib:\$ORIGIN/../../../../../common/openssl/3.5/lib" "$f"
                 done
               else
                 HOST_PREFIX="/opt/servbay/packages/postgresql/${HOST_SERIES}"
@@ -398,7 +398,7 @@ jobs:
                   if python3.11 -c "import sys; sys.exit(0 if open(sys.argv[1], \"rb\").read(4) == bytes([127]) + b\"ELF\" else 1)" "$f" 2>/dev/null; then
                     strip --strip-unneeded "$f" || true
                     rel="$(python3.11 -c "import os,sys; print(os.path.relpath(\"/opt/servbay/packages/common\", os.path.dirname(sys.argv[1])))" "/opt/servbay/packages/postgresql/${HOST_SERIES}/${f#/work/mod-stage/}")"
-                    patchelf --set-rpath "\$ORIGIN:\$ORIGIN/${rel}/lib:\$ORIGIN/${rel}/openssl/3.5/lib" "$f" || true
+                    patchelf --force-rpath --set-rpath "\$ORIGIN:\$ORIGIN/${rel}/lib:\$ORIGIN/${rel}/openssl/3.5/lib" "$f" || true
                   fi
                 done
               fi

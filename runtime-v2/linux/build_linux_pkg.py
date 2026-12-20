@@ -165,7 +165,7 @@ def _bundle_default_php_modules(
                             shutil.copyfileobj(src, dst)
                         target_so.chmod(0o755)
                         if patchelf_bin:
-                            subprocess.run([patchelf_bin, "--set-rpath", rpath_val, str(target_so)], check=True)
+                            subprocess.run([patchelf_bin, "--force-rpath", "--set-rpath", rpath_val, str(target_so)], check=True)
                         extracted_so = True
             if not extracted_so:
                 raise ValueError(f"No flat .so found inside {url}")
@@ -215,7 +215,7 @@ def _build_core_manifest(name: str, version: str, payload_root: Path, meta: dict
 STANDARD_LINUX_BASE_LIBS = {
     "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1", "libpthread.so.0",
     "libresolv.so.2", "libutil.so.1", "libnsl.so.1", "libcrypt.so.1",
-    "libgcc_s.so.1", "libstdc++.so.6", "libanl.so.1", "libatomic.so.1",
+    "libgcc_s.so.1", "libstdc++.so.6", "libanl.so.1",
     "libz.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1",
     "linux-vdso.so.1", "linux-vdso64.so.1",
 }
@@ -226,29 +226,43 @@ SKIP_OPTIONAL_GUI_BINARIES = {
 }
 
 
-def _elf_needed(path: Path) -> list[str]:
+def _elf_dynamic_info(path: Path) -> tuple[list[str], list[str]]:
     r = subprocess.run(
         ["readelf", "-d", str(path)],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
     )
     if r.returncode != 0:
-        return []
-    return re.findall(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", r.stdout)
+        return [], []
+    needed = re.findall(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", r.stdout)
+    rpaths: list[str] = []
+    for raw in re.findall(r"\((?:RUNPATH|RPATH)\)\s+Library (?:runpath|rpath):\s+\[([^\]]*)\]", r.stdout):
+        for entry in raw.split(":"):
+            if entry:
+                rpaths.append(entry)
+    return needed, rpaths
 
 
-def verify_elf_needed(payload_root: Path, pkg_name: str, runtime_common: Path | None):
-    """Fail build if any packaged ELF binary has an unbundled DT_NEEDED library."""
+def _expand_origin_dirs(elf_path: Path, rpaths: list[str], staged_root: Path, runtime_common: Path) -> list[Path]:
+    staged_common = staged_root / "common"
+    dirs: list[Path] = []
+    for entry in rpaths:
+        if not entry.startswith("$ORIGIN"):
+            continue
+        expanded = Path(os.path.normpath(entry.replace("$ORIGIN", str(elf_path.parent))))
+        try:
+            rel_to_common = expanded.relative_to(staged_common)
+            dirs.append(runtime_common / rel_to_common)
+        except ValueError:
+            dirs.append(expanded)
+    return dirs
+
+
+def verify_elf_needed(payload_root: Path, pkg_name: str, runtime_common: Path | None, staged_root: Path | None = None):
+    """Fail build if any packaged ELF has an unbundled or unreachable DT_NEEDED library."""
     if runtime_common is None or not shutil.which("readelf"):
         return
-    available = set(STANDARD_LINUX_BASE_LIBS)
-    for lib_dir in (runtime_common / "lib", runtime_common / "openssl" / "3.5" / "lib"):
-        if lib_dir.is_dir():
-            for entry in lib_dir.iterdir():
-                if ".so" in entry.name:
-                    available.add(entry.name)
-    for item in payload_root.rglob("*.so*"):
-        available.add(item.name)
-
+    resolved_staged = (staged_root or payload_root.parent).resolve()
+    resolved_common = runtime_common.resolve()
     missing: list[tuple[str, list[str]]] = []
     for item in sorted(payload_root.rglob("*")):
         if item.is_symlink() or not item.is_file():
@@ -265,15 +279,19 @@ def verify_elf_needed(payload_root: Path, pkg_name: str, runtime_common: Path | 
                     continue
         except OSError:
             continue
-        needed = _elf_needed(item)
-        unbundled = [lib for lib in needed if lib not in available]
-        if unbundled:
-            missing.append((item.relative_to(payload_root).as_posix(), unbundled))
+        needed, rpaths = _elf_dynamic_info(item)
+        non_base = [lib for lib in needed if lib not in STANDARD_LINUX_BASE_LIBS]
+        if not non_base:
+            continue
+        search_dirs = _expand_origin_dirs(item.resolve(), rpaths, resolved_staged, resolved_common)
+        unresolved = [lib for lib in non_base if not any((d / lib).exists() for d in search_dirs)]
+        if unresolved:
+            missing.append((item.relative_to(payload_root).as_posix(), unresolved))
 
     if missing:
         details = "; ".join(f"{rel} needs {libs}" for rel, libs in missing[:10])
         raise ValueError(
-            f"ELF DT_NEEDED gate failed for {pkg_name} ({len(missing)} binaries with unbundled libs): {details}"
+            f"ELF DT_NEEDED/$ORIGIN gate failed for {pkg_name} ({len(missing)} binaries with unreachable libs): {details}"
         )
 
 
@@ -316,7 +334,7 @@ def pack_staged_linux_package(
             base=base,
         )
 
-    verify_elf_needed(payload_root, layout["name"], runtime_common)
+    verify_elf_needed(payload_root, layout["name"], runtime_common, staged_root=staged_root)
 
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
