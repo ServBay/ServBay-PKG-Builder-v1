@@ -429,6 +429,14 @@ class ModuleUpdaterGuardsTests(unittest.TestCase):
         linux_wf = (ROOT / ".github/workflows/build-linux-v2-modules.yml").read_text(encoding="utf-8")
         self.assertIn('elif [[ "${MOD_VERSION}" == 5.1.* ]]; then\n                      patch -p0 < /work/runtime-v2/patch/php8.6/apcu.patch', linux_wf)
 
+    def test_macos_pg_module_toolchain_omits_brew_boost_and_pgrouting_stages_headers(self):
+        macos_wf = (ROOT / ".github/workflows/build-macos.yml").read_text(encoding="utf-8")
+        self.assertNotIn("mod_pkgs+=(bison boost)", macos_wf)
+        self.assertIn("mod_pkgs+=(bison)", macos_wf)
+        build_sh = (ROOT / "runtime-v2/scripts/build_package.sh").read_text(encoding="utf-8")
+        self.assertIn("boost-${boost_ver}-b2-nodocs.tar.xz", build_sh)
+        self.assertIn("BoostConfig.cmake", build_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1994,12 +1994,76 @@ _build_pgsql_mod_pgrouting() {
     unpack_package "$mod_package_fullname" "$mod_source_filename"
     if [[ $? -ne 0 ]]; then return 1; fi
 
-    # Boost 通过 Homebrew 安装，需要指向 Homebrew 的 include 路径
-    local boost_prefix
-    boost_prefix="$(brew --prefix boost 2>/dev/null)"
-    local boost_include="${boost_prefix}/include"
-    if [[ -z "$boost_prefix" ]] || [[ ! -f "${boost_include}/boost/version.hpp" ]]; then
-        log_message "ERROR" "Boost not found via Homebrew. Please install: brew install boost"
+    # Prefer preinstalled Homebrew Boost headers if present; otherwise stage header-only Boost 1.87.0
+    # directly so post-Sept-2026 Intel macOS runners (where Homebrew dropped Intel bottles) never
+    # have to compile boost + icu4c from source.
+    local boost_prefix=""
+    local boost_include=""
+    local boost_cmake_dir=""
+    local boost_stage_dir=""
+    boost_prefix="$(brew --prefix boost 2>/dev/null || true)"
+    if [[ -n "$boost_prefix" ]] && [[ -f "${boost_prefix}/include/boost/version.hpp" ]]; then
+        boost_include="${boost_prefix}/include"
+    else
+        local boost_ver="1.87.0"
+        local boost_archive="${SERVBAY_BUILD_SRC_DIR}/boost-${boost_ver}-b2-nodocs.tar.xz"
+        local boost_url="https://github.com/boostorg/boost/releases/download/boost-${boost_ver}/boost-${boost_ver}-b2-nodocs.tar.xz"
+        if [[ ! -f "$boost_archive" ]]; then
+            log_message "INFO" "  -> Staging header-only Boost ${boost_ver} for pgRouting..."
+            if ! download_source "$boost_url" "$boost_archive"; then
+                log_message "ERROR" "Failed to download header-only Boost ${boost_ver}."
+                cd "$SERVBAY_BUILD_DIR"
+                return 1
+            fi
+        fi
+        boost_stage_dir="${SERVBAY_BUILD_DIR}/.boost-headers-${boost_ver}-$$"
+        mkdir -p "${boost_stage_dir}/include" "${boost_stage_dir}/lib/cmake/Boost-${boost_ver}" || { cd "$SERVBAY_BUILD_DIR"; return 1; }
+        if ! tar -xJf "$boost_archive" --strip-components=1 -C "${boost_stage_dir}/include" "boost-${boost_ver}/boost"; then
+            log_message "ERROR" "Failed to extract Boost ${boost_ver} headers."
+            rm -rf "$boost_stage_dir"
+            cd "$SERVBAY_BUILD_DIR"
+            return 1
+        fi
+        boost_include="${boost_stage_dir}/include"
+        boost_cmake_dir="${boost_stage_dir}/lib/cmake/Boost-${boost_ver}"
+        cat > "${boost_cmake_dir}/BoostConfig.cmake" <<'EOF'
+set(Boost_FOUND TRUE)
+set(Boost_VERSION 1.87.0)
+set(Boost_VERSION_STRING "1.87.0")
+set(Boost_VERSION_MACRO 108700)
+set(Boost_MAJOR_VERSION 1)
+set(Boost_MINOR_VERSION 87)
+set(Boost_SUBMINOR_VERSION 0)
+set(Boost_VERSION_MAJOR 1)
+set(Boost_VERSION_MINOR 87)
+set(Boost_VERSION_PATCH 0)
+get_filename_component(_boost_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(Boost_INCLUDE_DIR "${_boost_root}/include")
+set(Boost_INCLUDE_DIRS "${_boost_root}/include")
+if(NOT TARGET Boost::headers)
+  add_library(Boost::headers INTERFACE IMPORTED)
+  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${Boost_INCLUDE_DIRS}")
+endif()
+if(NOT TARGET Boost::boost)
+  add_library(Boost::boost INTERFACE IMPORTED)
+  set_target_properties(Boost::boost PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${Boost_INCLUDE_DIRS}")
+endif()
+EOF
+        cat > "${boost_cmake_dir}/BoostConfigVersion.cmake" <<'EOF'
+set(PACKAGE_VERSION "1.87.0")
+if(PACKAGE_FIND_VERSION VERSION_GREATER PACKAGE_VERSION)
+  set(PACKAGE_VERSION_COMPATIBLE FALSE)
+else()
+  set(PACKAGE_VERSION_COMPATIBLE TRUE)
+  if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)
+    set(PACKAGE_VERSION_EXACT TRUE)
+  endif()
+endif()
+EOF
+    fi
+    if [[ ! -f "${boost_include}/boost/version.hpp" ]]; then
+        log_message "ERROR" "Boost headers not found at ${boost_include}/boost/version.hpp"
+        [[ -n "$boost_stage_dir" ]] && rm -rf "$boost_stage_dir"
         cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
@@ -2010,11 +2074,15 @@ _build_pgsql_mod_pgrouting() {
         "-DCMAKE_INSTALL_RPATH=${SERVBAY_COMMON_LIB_PATH}"
         "-DPOSTGRESQL_PG_CONFIG=${pg_config}"
     )
+    if [[ -n "$boost_cmake_dir" ]]; then
+        cmake_args+=("-DBoost_DIR=${boost_cmake_dir}")
+    fi
     cmake -S . -B builddir "${cmake_args[@]}"
-    if [[ $? -ne 0 ]]; then log_message "ERROR" "pgRouting configure failed."; cd "$SERVBAY_BUILD_DIR"; return 1; fi
+    if [[ $? -ne 0 ]]; then log_message "ERROR" "pgRouting configure failed."; [[ -n "$boost_stage_dir" ]] && rm -rf "$boost_stage_dir"; cd "$SERVBAY_BUILD_DIR"; return 1; fi
     
     cmake --build builddir -j ${CPU_NUMBER} && cmake --install builddir
-    if [[ $? -ne 0 ]]; then log_message "ERROR" "pgRouting build/install failed."; cd "$SERVBAY_BUILD_DIR"; return 1; fi
+    if [[ $? -ne 0 ]]; then log_message "ERROR" "pgRouting build/install failed."; [[ -n "$boost_stage_dir" ]] && rm -rf "$boost_stage_dir"; cd "$SERVBAY_BUILD_DIR"; return 1; fi
+    [[ -n "$boost_stage_dir" ]] && rm -rf "$boost_stage_dir"
 
     local extension_libdir="${DESTDIR}$($pg_config --pkglibdir)"
     if [[ ! -f "${extension_libdir}/libpgrouting-3.8.so" ]]; then

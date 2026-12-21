@@ -716,7 +716,9 @@ jobs:
             mod_pkgs+=(automake)
           fi
           if [ "$PKG" = "postgresql" ] || [[ "$HOST_REQUEST" == *postgresql* ]] || [[ "$UNIT_JSON" == *pgrouting* ]] || [[ "$UNIT_JSON" == *postgresql* ]]; then
-            mod_pkgs+=(bison boost)
+            # Do NOT install Homebrew boost on post-Sept-2026 Intel runners (bottleless; builds icu4c+cmake+boost from source and times out).
+            # _build_pgsql_mod_pgrouting() stages header-only Boost directly when Homebrew boost is absent.
+            mod_pkgs+=(bison)
           fi
           install_brew "${mod_pkgs[@]}"
       - name: Download exact candidate core
