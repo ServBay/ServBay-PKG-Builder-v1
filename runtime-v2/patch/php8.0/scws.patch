@@ -1,0 +1,83 @@
+--- php_scws.c	2026-12-21 23:41:38
++++ php_scws.c	2026-12-21 23:41:38
+@@ -185,41 +185,50 @@
+ #if (PHP_MAJOR_VERSION == 8 && PHP_MINOR_VERSION > 0) || (PHP_MAJOR_VERSION > 8)
+ #include "scws_arginfo.h"
+ #else
++#if PHP_MAJOR_VERSION == 8
++ZEND_BEGIN_ARG_INFO_EX(arginfo_scws_any, 0, 0, 0)
++	ZEND_ARG_VARIADIC_INFO(0, args)
++ZEND_END_ARG_INFO()
++#define SCWS_LEGACY_ARGINFO arginfo_scws_any
++#else
++#define SCWS_LEGACY_ARGINFO NULL
++#endif
++
+ zend_function_entry ext_functions[] = {
+-	PHP_FE(scws_open, NULL)
+-	PHP_FE(scws_new, NULL)
+-	PHP_FE(scws_close, NULL)
+-	PHP_FE(scws_set_charset, NULL)
+-	PHP_FE(scws_add_dict, NULL)
+-	PHP_FE(scws_set_dict, NULL)
+-	PHP_FE(scws_set_rule, NULL)
+-	PHP_FE(scws_set_ignore, NULL)
+-	PHP_FE(scws_set_multi, NULL)
+-	PHP_FE(scws_set_duality, NULL)
+-	PHP_FE(scws_send_text, NULL)
+-	PHP_FE(scws_get_result, NULL)
+-	PHP_FE(scws_get_tops, NULL)	
+-	PHP_FE(scws_has_word, NULL)
+-	PHP_FE(scws_get_words, NULL)
+-	PHP_FE(scws_version, NULL)
++	PHP_FE(scws_open, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_new, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_close, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_set_charset, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_add_dict, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_set_dict, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_set_rule, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_set_ignore, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_set_multi, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_set_duality, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_send_text, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_get_result, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_get_tops, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_has_word, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_get_words, SCWS_LEGACY_ARGINFO)
++	PHP_FE(scws_version, SCWS_LEGACY_ARGINFO)
+ 	{NULL, NULL, NULL}
+ };
+ 
+ static zend_function_entry class_SimpleCWS_methods[] = {
+-	PHP_FALIAS(close,		scws_close,			NULL)
+-	PHP_FALIAS(set_charset,	scws_set_charset,	NULL)
+-	PHP_FALIAS(add_dict,	scws_add_dict,		NULL)
+-	PHP_FALIAS(set_dict,	scws_set_dict,		NULL)
+-	PHP_FALIAS(set_rule,	scws_set_rule,		NULL)
+-	PHP_FALIAS(set_ignore,	scws_set_ignore,	NULL)
+-	PHP_FALIAS(set_multi,	scws_set_multi,		NULL)
+-	PHP_FALIAS(set_duality,	scws_set_duality,	NULL)
+-	PHP_FALIAS(send_text,	scws_send_text,		NULL)
+-	PHP_FALIAS(get_result,	scws_get_result,	NULL)
+-	PHP_FALIAS(get_tops,	scws_get_tops,		NULL)
+-	PHP_FALIAS(has_word,	scws_has_word,		NULL)
+-	PHP_FALIAS(get_words,	scws_get_words,		NULL)
+-	PHP_FALIAS(version,		scws_version,		NULL)
++	PHP_FALIAS(close,		scws_close,			SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(set_charset,	scws_set_charset,	SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(add_dict,	scws_add_dict,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(set_dict,	scws_set_dict,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(set_rule,	scws_set_rule,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(set_ignore,	scws_set_ignore,	SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(set_multi,	scws_set_multi,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(set_duality,	scws_set_duality,	SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(send_text,	scws_send_text,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(get_result,	scws_get_result,	SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(get_tops,	scws_get_tops,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(has_word,	scws_has_word,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(get_words,	scws_get_words,		SCWS_LEGACY_ARGINFO)
++	PHP_FALIAS(version,		scws_version,		SCWS_LEGACY_ARGINFO)
+ 	{NULL, NULL, NULL}
+ };
+ #endif /* PHP_MAJOR_VERSION >= 8 */

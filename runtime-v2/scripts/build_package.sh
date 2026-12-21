@@ -6072,7 +6072,9 @@ _build_php_mod_scws() {
     {
         touch README && aclocal && autoconf -ivf && autoheader && glibtoolize --automake --copy --debug --force && automake --add-missing || return 1
         cd phpext || return 1
-        if [[ "$php_version_major" == "8.6" ]]; then
+        if [[ "$php_version_major" == "8.0" ]]; then
+            _apply_single_patch "${PATCH_DIR}/php8.0/scws.patch" "p0" || return 1
+        elif [[ "$php_version_major" == "8.6" ]]; then
             _apply_single_patch "${PATCH_DIR}/php8.6/scws.patch" "p0" || return 1
         fi
         "${php_bin_dir}/phpize" || return 1

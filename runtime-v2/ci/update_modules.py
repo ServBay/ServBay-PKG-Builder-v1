@@ -81,6 +81,10 @@ def refresh_modules(profile, host_versions, fetch_bytes):
                     # cphalcon 5.9+ dropped PHP 8.0 (composer.json requires php >=8.1) and segfaults on PHP 8.0 MINIT.
                     if host_type == 'php' and series == '8.0' and recipe == 'phalcon' and updater.compare_versions(version, '5.8.0') > 0:
                         continue
+                    # swoole 4.6.0+ hard-errors "#error require PHP version 7.2 or later" in ext-src/php_swoole.h
+                    # even though PECL package.xml metadata claims PHP 7.1 compatibility.
+                    if host_type == 'php' and series == '7.1' and recipe == 'swoole' and updater.compare_versions(version, '4.5.11') > 0:
+                        continue
                     if discovery['type'] == 'pecl':
                         if series not in host_versions:
                             raise ValueError('The actual selected PHP host version is missing: ' + series)

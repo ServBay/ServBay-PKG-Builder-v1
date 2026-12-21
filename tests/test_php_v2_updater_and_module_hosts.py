@@ -360,5 +360,69 @@ class ModulePipelineStaleBaseTests(unittest.TestCase):
         self.assertTrue(any(r["name"] == "memcache" and r["build_revision"] == 5 for r in matrix["include"]))
 
 
+class ModuleUpdaterGuardsTests(unittest.TestCase):
+    def test_php71_swoole_is_pinned_to_4_5_11_even_when_pecl_claims_4_6_0_supports_7_1(self):
+        import io, json, sys, tarfile, types
+        if "requests" not in sys.modules:
+            req_mod = types.ModuleType("requests")
+            req_mod.RequestException = Exception
+            sys.modules["requests"] = req_mod
+        upd = _load("update_modules", "runtime-v2/ci/update_modules.py")
+        profile = json.loads((ROOT / "runtime-v2/config/modules.json").read_text(encoding="utf-8"))
+        self.assertEqual(profile["hosts"]["php"]["7.1"]["swoole"], "4.5.11")
+
+        mini_profile = {
+            "schema_version": 1,
+            "recipes": {
+                "swoole": {
+                    "name": "swoole",
+                    "kind": "php-extension",
+                    "discovery": {"type": "pecl", "package": "swoole"},
+                }
+            },
+            "hosts": {"php": {"7.1": {"swoole": "4.5.11"}}},
+        }
+        allreleases_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<a xmlns="http://pear.php.net/dtd/rest.allreleases">'
+            b'<r><v>4.6.0</v><s>stable</s></r>'
+            b'<r><v>4.5.11</v><s>stable</s></r>'
+            b'</a>'
+        )
+        buf = io.BytesIO()
+        pkg_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<package version="2.0">'
+            b'<version><release>4.6.0</release></version>'
+            b'<dependencies><required><php><min>7.1.0</min></php></required></dependencies>'
+            b'</package>'
+        )
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            info = tarfile.TarInfo("package.xml")
+            info.size = len(pkg_xml)
+            tf.addfile(info, io.BytesIO(pkg_xml))
+        fake_tgz = buf.getvalue()
+
+        def fake_fetch(url):
+            if url.endswith("allreleases.xml"):
+                return allreleases_xml
+            if url.endswith("swoole-4.6.0.tgz"):
+                return fake_tgz
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        updated, changes, _, _ = upd.refresh_modules(mini_profile, {"7.1": "7.1.33.2"}, fake_fetch)
+        self.assertEqual(updated["hosts"]["php"]["7.1"]["swoole"], "4.5.11")
+        self.assertEqual(changes, [])
+
+    def test_php80_scws_patch_exists_and_is_wired(self):
+        patch_path = ROOT / "runtime-v2/patch/php8.0/scws.patch"
+        self.assertTrue(patch_path.is_file())
+        self.assertIn("arginfo_scws_any", patch_path.read_text(encoding="utf-8"))
+        build_sh = (ROOT / "runtime-v2/scripts/build_package.sh").read_text(encoding="utf-8")
+        self.assertIn("${PATCH_DIR}/php8.0/scws.patch", build_sh)
+        linux_wf = (ROOT / ".github/workflows/build-linux-v2-modules.yml").read_text(encoding="utf-8")
+        self.assertIn("/work/runtime-v2/patch/php8.0/scws.patch", linux_wf)
+
+
 if __name__ == "__main__":
     unittest.main()

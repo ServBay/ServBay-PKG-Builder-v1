@@ -211,7 +211,9 @@ jobs:
                   if [[ ! -f config.m4 && -f phpext/config.m4 ]]; then
                     cd phpext
                   fi
-                  if [[ "${HOST_SERIES}" == "8.6" ]]; then
+                  if [[ "${HOST_SERIES}" == "8.0" ]]; then
+                    patch -p0 < /work/runtime-v2/patch/php8.0/scws.patch
+                  elif [[ "${HOST_SERIES}" == "8.6" ]]; then
                     patch -p0 < /work/runtime-v2/patch/php8.6/scws.patch
                   fi
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
