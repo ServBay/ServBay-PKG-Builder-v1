@@ -150,7 +150,7 @@
 # git	2.56.1
 # openssl	3.6.1
 # phpmyadmin	5.2.3
-ollama	0.40.25
+# ollama	0.40.25
 # memcached	1.6.47
 # mailpit	1.35.1
 ai-gateway	1.0.0
@@ -160,7 +160,7 @@ disk-cleaner	1.0.0
 # simple-acme	2.4.1
 # cloudflared	2026.12.2
 # frp	0.72.1
-# pinggy	0.7.1
+pinggy	0.7.3
 # ngrok	3.39.16	5k3NJ8XX4kD
 # bun	1.5.0
 # deno	2.9.9
