@@ -5962,7 +5962,7 @@ _build_php_mod_apcu() {
         if [[ "$php_version_major" == "8.6" ]]; then
             if [[ "$mod_version" == "5.1.28" ]]; then
                 _apply_single_patch "${PATCH_DIR}/php8.6/apcu-5.1.28.patch" "p0" || return 1
-            else
+            elif [[ "$mod_version" == 5.1.* ]]; then
                 _apply_single_patch "${PATCH_DIR}/php8.6/apcu.patch" "p0" || return 1
             fi
         fi

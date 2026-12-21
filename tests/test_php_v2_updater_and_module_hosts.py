@@ -423,6 +423,12 @@ class ModuleUpdaterGuardsTests(unittest.TestCase):
         linux_wf = (ROOT / ".github/workflows/build-linux-v2-modules.yml").read_text(encoding="utf-8")
         self.assertIn("/work/runtime-v2/patch/php8.0/scws.patch", linux_wf)
 
+    def test_php86_apcu_legacy_patch_is_gated_to_5_1_line(self):
+        build_sh = (ROOT / "runtime-v2/scripts/build_package.sh").read_text(encoding="utf-8")
+        self.assertIn('elif [[ "$mod_version" == 5.1.* ]]; then\n                _apply_single_patch "${PATCH_DIR}/php8.6/apcu.patch"', build_sh)
+        linux_wf = (ROOT / ".github/workflows/build-linux-v2-modules.yml").read_text(encoding="utf-8")
+        self.assertIn('elif [[ "${MOD_VERSION}" == 5.1.* ]]; then\n                      patch -p0 < /work/runtime-v2/patch/php8.6/apcu.patch', linux_wf)
+
 
 if __name__ == "__main__":
     unittest.main()

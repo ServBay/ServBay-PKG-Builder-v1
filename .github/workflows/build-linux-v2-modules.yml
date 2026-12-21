@@ -279,7 +279,7 @@ jobs:
                   if [[ "${HOST_SERIES}" == "8.6" ]]; then
                     if [[ "${MOD_VERSION}" == "5.1.28" ]]; then
                       patch -p0 < /work/runtime-v2/patch/php8.6/apcu-5.1.28.patch
-                    else
+                    elif [[ "${MOD_VERSION}" == 5.1.* ]]; then
                       patch -p0 < /work/runtime-v2/patch/php8.6/apcu.patch
                     fi
                   fi
