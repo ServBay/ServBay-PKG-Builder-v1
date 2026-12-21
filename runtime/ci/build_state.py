@@ -509,14 +509,15 @@ def persist_plan(records, read_state, write_state, *, active_only=False, live_pa
                     read_state, write_state)
 
 
-def _persist(operation, read_state, write_state, attempts=6, sleep=time.sleep):
-    """CAS-persist with exponential backoff.
+def _persist(operation, read_state, write_state, attempts=16, sleep=time.sleep):
+    """CAS-persist with exponential backoff and jitter.
 
     Parallel package runs contend on one public ledger: concurrent writers hit
     compare-and-swap conflicts, and bursty content PUTs trip GitHub's secondary
     rate limits (403) or transient 5xx. All three are retryable with backoff;
     anything else (token, missing file) fails fast.
     """
+    import random
     for attempt in range(attempts):
         sha, state = read_state()
         collected = operation(state)
@@ -528,7 +529,10 @@ def _persist(operation, read_state, write_state, attempts=6, sleep=time.sleep):
         except (StateConflict, LedgerTransient):
             if attempt == attempts - 1:
                 raise
-        sleep(min(2 ** attempt, 30))
+        delay = min(2 ** attempt, 16)
+        if sleep is time.sleep:
+            delay += random.uniform(0.25, 2.75)
+        sleep(delay)
 
 
 def _gh_api_json(endpoint, timeout=120, attempts=6):
