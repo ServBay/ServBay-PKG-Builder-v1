@@ -219,9 +219,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            /Applications/ServBay/packages/common
+            /Applications/ServBay/package/common
             /Applications/ServBay/.bootstrap-v2.json
-          key: ${{ format('servbay-base-v2-{0}-{1}-{2}-{3}', matrix.arch, env.BASE_VERSION, env.BASE_SHA256_RUNTIME, env.BASE_SHA256_DEVLIB) }}
+          key: ${{ format('servbay-base-v2-pkg-{0}-{1}-{2}-{3}', matrix.arch, env.BASE_VERSION, env.BASE_SHA256_RUNTIME, env.BASE_SHA256_DEVLIB) }}
 
       # Cache miss -> download + extract the base; cache hit -> seconds-fast no-op
       # (bootstrap re-checks its version-scoped marker + non-empty common/ tree).
@@ -478,6 +478,25 @@ jobs:
           echo "--- meta.json ---"
           cat "dist/packages/${out_pkg}/meta.json"
 
+      - name: Verify macOS v1 baseline gate
+        if: ${{ inputs.runtime_version != 'v2' }}
+        env:
+          PKG_ARCHIVE: ${{ steps.meta.outputs.pkg_dir }}/${{ steps.meta.outputs.filename }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, 'runtime/ci')
+          import package_meta
+          minos = package_meta.verify_macos_archive(
+              os.environ['PKG_ARCHIVE'],
+              runtime_version='v1',
+              expected_arch=os.environ['ARCH'],
+          )
+          print(f"[verify_macos_v1] PASS archive={os.environ['PKG_ARCHIVE']} arch={os.environ['ARCH']} minos={minos}")
+          PY
+
       - name: Generate Runtime v2 schema2 handoff
         id: meta_v2
         if: ${{ inputs.runtime_version == 'v2' }}
@@ -503,7 +522,7 @@ jobs:
           if record['name'] in ('php', 'postgresql'):
               sys.path.insert(0, 'runtime-v2/ci')
               import module_pipeline
-              prefix = Path('/Applications/ServBay/packages') / record['name'] / package_meta.package_metadata(record['name'], record['version'])['major']
+              prefix = Path('/Applications/ServBay/package') / record['name'] / package_meta.package_metadata(record['name'], record['version'])['major']
               candidate = module_pipeline.prepare_candidate(package, record, producer, base, source, prefix)
               (package.parent / 'candidate.json').write_text(json.dumps(candidate, indent=2) + '\n')
               artifact_name = candidate['artifact_name']
@@ -517,6 +536,20 @@ jobs:
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
               output.write(f"pkg_dir={package.parent}\nfilename={package.name}\nartifact_name={artifact_name}\nmetadata_file={metadata_file}\n")
           PY
+
+      - name: Verify macOS v2 relocated Mach-O gate
+        if: ${{ inputs.runtime_version == 'v2' }}
+        env:
+          PKG_NAME: ${{ matrix.name }}
+          PKG_VERSION: ${{ inputs.version }}
+          PKG_ARCHIVE: ${{ steps.meta_v2.outputs.pkg_dir }}/${{ steps.meta_v2.outputs.filename }}
+        run: |
+          set -euo pipefail
+          python3 runtime-v2/ci/verify_macos_relocation.py package \
+            --package "$PKG_ARCHIVE" \
+            --name "$PKG_NAME" \
+            --version "$PKG_VERSION" \
+            --common-dir /Applications/ServBay/package/common
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
@@ -624,9 +657,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            /Applications/ServBay/packages/common
+            /Applications/ServBay/package/common
             /Applications/ServBay/.bootstrap-v2.json
-          key: servbay-base-v2-${{ matrix.arch }}-${{ env.BASE_VERSION }}-${{ env.BASE_SHA256_RUNTIME }}-${{ env.BASE_SHA256_DEVLIB }}
+          key: servbay-base-v2-pkg-${{ matrix.arch }}-${{ env.BASE_VERSION }}-${{ env.BASE_SHA256_RUNTIME }}-${{ env.BASE_SHA256_DEVLIB }}
       - name: Bootstrap exact Runtime v2 base
         env:
           ARCH: ${{ matrix.arch }}
@@ -704,6 +737,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 runtime-v2/ci/build_module.py --request "$RUNNER_TEMP/module-request.json"
+      - name: Verify macOS v2 relocated module gate
+        run: |
+          set -euo pipefail
+          HOST_ARCHIVE=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/module-request.json"))["host_archive"])')
+          python3 runtime-v2/ci/verify_macos_relocation.py module \
+            --module-dir "$RUNNER_TEMP/module-artifact" \
+            --host-archive "$HOST_ARCHIVE" \
+            --common-dir /Applications/ServBay/package/common
       - name: Resolve verified module Artifact name
         id: artifact
         run: |

@@ -29,7 +29,7 @@ GO_BIN=$(which go)
 CUR_USER=$(whoami)
 CPU_NUMBER=$(sysctl -n hw.ncpu)
 SERVBAY_BASE_FULL_PATH="${SERVBAY_BASE_FULL_PATH:?Set the bootstrapped Runtime v2 base explicitly}"
-SERVBAY_PACKAGE_DIR_NAME="packages"
+SERVBAY_PACKAGE_DIR_NAME="package"
 SERVBAY_PACKAGE_FULL_PATH="${SERVBAY_BASE_FULL_PATH}/${SERVBAY_PACKAGE_DIR_NAME}"
 SERVBAY_BIN_PATH="${SERVBAY_PACKAGE_FULL_PATH}/bin"
 SERVBAY_SBIN_PATH="${SERVBAY_PACKAGE_FULL_PATH}/sbin"
@@ -5474,7 +5474,7 @@ build_postgresql() {
 ###
 # @description Verify PHP runtime extension loading.
 # Runs `php -v` and checks stderr for "Failed loading" errors.
-# @param $1 string PHP prefix path (e.g., "/Applications/ServBay/packages/php/5.4").
+# @param $1 string PHP prefix path (e.g., "/Applications/ServBay/package/php/5.4").
 # @return 0 if all extensions load successfully, 1 if any failed.
 ###
 _verify_php_runtime_extensions() {
@@ -7057,21 +7057,21 @@ build_package() {
 
 
 ###
-# @description Set up the build environment by ensuring /Applications/ServBay is the v2 environment.
-# Safety: Strictly relies on the presence of 'package' (v1) and 'packages' (v2) markers.
+# @description Set up the build environment by ensuring /Applications/ServBay is the verified v2 environment.
+# Safety: Requires .bootstrap-v2.json + real singular package/common (never a symlink) and rejects plural packages/.
 ###
 setup_build_env() {
     if [[ ! -d "${SERVBAY_COMMON_PATH}" || ! -f "${SERVBAY_BASE_FULL_PATH}/.bootstrap-v2.json" ]]; then
         log_message "ERROR" "A verified public Runtime v2/Devlib base is required. Run bootstrap_base.sh first."
         return 1
     fi
-    if [[ -e "${SERVBAY_BASE_FULL_PATH}/package" ]]; then
-        if [[ ! -L "${SERVBAY_BASE_FULL_PATH}/package" || "$(readlink "${SERVBAY_BASE_FULL_PATH}/package")" != "packages" ]]; then
-            log_message "ERROR" "A verified public Runtime v2/Devlib base is required (unexpected non-v2 ${SERVBAY_BASE_FULL_PATH}/package). Run bootstrap_base.sh first."
-            return 1
-        fi
-    else
-        ln -sfn packages "${SERVBAY_BASE_FULL_PATH}/package"
+    if [[ -L "${SERVBAY_PACKAGE_FULL_PATH}" ]]; then
+        log_message "ERROR" "A real singular ${SERVBAY_PACKAGE_FULL_PATH} directory is required (symlinked package -> packages causes dual LC_RPATH). Run bootstrap_base.sh first."
+        return 1
+    fi
+    if [[ -e "${SERVBAY_BASE_FULL_PATH}/packages" || -L "${SERVBAY_BASE_FULL_PATH}/packages" ]]; then
+        log_message "ERROR" "Unexpected legacy plural ${SERVBAY_BASE_FULL_PATH}/packages alongside singular Runtime v2 base; refusing to risk dual LC_RPATH."
+        return 1
     fi
 }
 

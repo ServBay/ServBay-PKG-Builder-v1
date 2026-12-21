@@ -111,11 +111,11 @@ def build_module(record, host_archive, host_sha256, host_version, base_root, wor
     if not host_type:
         raise ValueError("An independent PHP or PostgreSQL module identity is required")
     series = record["host"]["series"]
-    prefix = base_root / "packages" / host_type / series
+    prefix = base_root / "package" / host_type / series
     if prefix.exists():
         _hosts.verify_host_archive(host_archive, host_sha256, prefix, host_type, series)
     else:
-        prefix = _hosts.extract_host_archive(host_archive, host_sha256, base_root / "packages", host_type, series, host_version)
+        prefix = _hosts.extract_host_archive(host_archive, host_sha256, base_root / "package", host_type, series, host_version)
     probe = (_hosts.probe_php_host if host_type == "php" else _hosts.probe_postgresql_host)(prefix, host_version, host_sha256, record["arch"])
     host = probe["host"]
     if record["host"] != {key: host[key] for key in ("type", "series", "abi")}:

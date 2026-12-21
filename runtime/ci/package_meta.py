@@ -7,6 +7,7 @@ import importlib.util
 import ipaddress
 import json
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import struct
 import subprocess
@@ -82,8 +83,144 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def minimum_os_from_archive(package_path, baseline="12.0"):
-    """Inspect Mach-O load commands without unpacking arbitrary archive paths."""
+_MACHO_DYLIB_LOAD_CMDS = frozenset({
+    "LC_ID_DYLIB",
+    "LC_LOAD_DYLIB",
+    "LC_LOAD_WEAK_DYLIB",
+    "LC_REEXPORT_DYLIB",
+    "LC_LAZY_LOAD_DYLIB",
+    "LC_LOAD_UPWARD_DYLIB",
+})
+_MACHO_FORBIDDEN_BUILD_PREFIXES = (
+    "/opt/homebrew/",
+    "/usr/local/opt/",
+    "/usr/local/Cellar/",
+    "/Users/runner/",
+    "/private/var/folders/",
+)
+_V2_TEXT_GATE_SUFFIXES = (".pc", ".ini", ".conf", ".cfg", ".cmake", ".la")
+_V2_TEXT_GATE_BASENAMES = frozenset({"phpize", "apxs", "config_vars.mk"})
+_V2_PLURAL_PATH_RE = re.compile(r"/Applications/ServBay/packages(?:/|[^A-Za-z0-9_-]|$)")
+_V2_INI_ABS_EXT_RE = re.compile(r"(?m)^\s*(?:zend_)?extension\s*=\s*['\"]?/")
+_ARCH_CHECK_SKIP_PARTS = frozenset({"testdata", "rustlib", "packs"})
+
+
+def _is_v2_text_gate_member(member_name):
+    posix = PurePosixPath(member_name)
+    base = posix.name
+    if any(part == "testdata" for part in posix.parts):
+        return False
+    if base in _V2_TEXT_GATE_BASENAMES or base.endswith("-config"):
+        return True
+    if any(base.endswith(suffix) for suffix in _V2_TEXT_GATE_SUFFIXES):
+        return True
+    if "pkgconfig" in posix.parts:
+        return True
+    return False
+
+
+def inspect_v2_text_member(member_name, data):
+    """Reject v1-legacy plural paths and absolute .ini extension paths inside v2 archives."""
+    if not data or b"\x00" in data[:8192]:
+        return
+    text = data.decode("utf-8", errors="replace")
+    if _V2_PLURAL_PATH_RE.search(text):
+        raise ValueError(
+            f"Forbidden plural /Applications/ServBay/packages path in v2 config/script: {member_name}"
+        )
+    if member_name.endswith(".ini") and _V2_INI_ABS_EXT_RE.search(text):
+        raise ValueError(
+            f"Forbidden absolute extension path in v2 .ini config: {member_name}"
+        )
+
+
+def _normalize_macho_rpath(path):
+    """Canonicalize an LC_RPATH value to catch exact and post-relocation duplicates."""
+    value = path.strip()
+    if not value:
+        return value
+    for anchor in ("@loader_path", "@executable_path", "@rpath"):
+        if value == anchor:
+            return anchor
+        if value.startswith(anchor + "/"):
+            tail = posixpath.normpath(value[len(anchor) + 1:])
+            return anchor if tail == "." else f"{anchor}/{tail}"
+    norm = posixpath.normpath(value)
+    if norm == "/Applications/ServBay/packages":
+        return "/Applications/ServBay/package"
+    if norm.startswith("/Applications/ServBay/packages/"):
+        return "/Applications/ServBay/package/" + norm[len("/Applications/ServBay/packages/"):]
+    return norm
+
+
+def inspect_macho_load_commands(commands_text, member_name, *, runtime_version="v2"):
+    """Validate Mach-O load commands using differentiated v1 (baseline) vs v2 (strict) policy."""
+    if runtime_version not in ("v1", "v2"):
+        raise ValueError(f"Unsupported runtime_version for Mach-O inspection: {runtime_version!r}")
+    # Split universal/fat `otool -l` output into per-architecture slices so identical
+    # LC_RPATHs across distinct slices are valid while duplicates within one slice fail.
+    slices = re.split(r"(?m)^(?=Mach header\b)", commands_text)
+    slices = [chunk for chunk in slices if "Load command " in chunk]
+    if not slices:
+        slices = [commands_text]
+
+    found_minos = []
+    for slice_text in slices:
+        slice_minos = re.findall(r"\bminos\s+([0-9.]+)", slice_text)
+        if not slice_minos:
+            slice_minos = re.findall(
+                r"cmd LC_VERSION_MIN_MACOSX\s+cmdsize\s+\d+\s+version\s+([0-9.]+)",
+                slice_text,
+            )
+        if runtime_version == "v2" and not slice_minos:
+            raise ValueError(f"Mach-O minimum OS is missing: {member_name}")
+        found_minos.extend(slice_minos)
+
+        seen_rpaths = {}
+        current_cmd = None
+        for raw_line in slice_text.splitlines():
+            line = raw_line.strip()
+            if line.startswith("cmd "):
+                parts = line.split()
+                current_cmd = parts[1] if len(parts) > 1 else None
+                continue
+            if current_cmd == "LC_RPATH" and line.startswith("path "):
+                path = line[5:].split(" (offset", 1)[0].strip()
+                if path == "/Applications/ServBay/packages" or path.startswith("/Applications/ServBay/packages/"):
+                    raise ValueError(
+                        f"Forbidden plural ServBay prefix in Mach-O LC_RPATH ({member_name}): {path}"
+                    )
+                for bad in _MACHO_FORBIDDEN_BUILD_PREFIXES:
+                    if path.startswith(bad):
+                        raise ValueError(
+                            f"Forbidden host/build path in Mach-O LC_RPATH ({member_name}): {path}"
+                        )
+                canon = _normalize_macho_rpath(path)
+                if canon in seen_rpaths:
+                    raise ValueError(
+                        f"Duplicate Mach-O LC_RPATH in {member_name}: {path!r} conflicts with {seen_rpaths[canon]!r}"
+                    )
+                seen_rpaths[canon] = path
+            elif current_cmd in _MACHO_DYLIB_LOAD_CMDS and line.startswith("name "):
+                path = line[5:].split(" (offset", 1)[0].strip()
+                if path == "/Applications/ServBay/packages" or path.startswith("/Applications/ServBay/packages/"):
+                    raise ValueError(
+                        f"Forbidden plural ServBay prefix in Mach-O {current_cmd} ({member_name}): {path}"
+                    )
+                for bad in _MACHO_FORBIDDEN_BUILD_PREFIXES:
+                    if path.startswith(bad):
+                        raise ValueError(
+                            f"Forbidden host/build path in Mach-O {current_cmd} ({member_name}): {path}"
+                        )
+    return found_minos
+
+
+def verify_macos_archive(package_path, *, runtime_version="v2", expected_arch=None, baseline="12.0"):
+    """Inspect a macOS package/module archive under differentiated v1 vs v2 gate policies."""
+    if runtime_version not in ("v1", "v2"):
+        raise ValueError(f"Unsupported runtime_version: {runtime_version!r}")
+    if expected_arch is not None and expected_arch not in ("arm64", "x86_64"):
+        raise ValueError(f"Unsupported macOS architecture: {expected_arch!r}")
     versions = [baseline]
     magics = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
               b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
@@ -92,14 +229,17 @@ def minimum_os_from_archive(package_path, baseline="12.0"):
         for member in archive:
             if not member.isfile():
                 continue
+            parts = PurePosixPath(member.name).parts
             # go/node 等发行树在 src/**/testdata/ 里带 Mach-O 测试夹具（无
-            # LC_BUILD_VERSION）：夹具不是运行时二进制，minos 门禁不适用
+            # LC_BUILD_VERSION）：夹具不是运行时二进制，门禁不适用
             # （go 1.27.3 双架构首跑实测误报，run 39997404749）。
-            if any(part == "testdata" for part in PurePosixPath(member.name).parts):
+            if any(part == "testdata" for part in parts):
                 continue
             with archive.extractfile(member) as handle:
                 magic = handle.read(4)
                 if magic not in magics:
+                    if runtime_version == "v2" and member.size <= 2 * 1024 * 1024 and _is_v2_text_gate_member(member.name):
+                        inspect_v2_text_member(member.name, magic + handle.read())
                     continue
                 with target.open("wb") as output:
                     output.write(magic)
@@ -109,15 +249,24 @@ def minimum_os_from_archive(package_path, baseline="12.0"):
                                   capture_output=True, text=True).stdout
             if "Mach-O" not in kind:
                 continue
+            if expected_arch and not any(part in _ARCH_CHECK_SKIP_PARTS for part in parts):
+                archs = subprocess.run(["/usr/bin/lipo", "-archs", str(target)], check=True,
+                                       capture_output=True, text=True).stdout.split()
+                if expected_arch not in archs:
+                    raise ValueError(
+                        f"Mach-O architecture mismatch in {member.name}: expected {expected_arch}, got {archs}"
+                    )
             commands = subprocess.run(["/usr/bin/otool", "-l", str(target)], check=True,
                                       capture_output=True, text=True).stdout
-            found = re.findall(r"\bminos\s+([0-9.]+)", commands)
-            if not found:
-                found = re.findall(r"cmd LC_VERSION_MIN_MACOSX\s+cmdsize\s+\d+\s+version\s+([0-9.]+)", commands)
-            if not found:
-                raise ValueError(f"Mach-O minimum OS is missing: {member.name}")
-            versions.extend(found)
+            versions.extend(
+                inspect_macho_load_commands(commands, member.name, runtime_version=runtime_version)
+            )
     return max(versions, key=lambda value: tuple(int(part) for part in value.split(".")))
+
+
+def minimum_os_from_archive(package_path, baseline="12.0"):
+    """Inspect v2 Mach-O load commands and text configs without unpacking arbitrary archive paths."""
+    return verify_macos_archive(package_path, runtime_version="v2", baseline=baseline)
 
 
 def _parse_elf_glibc_and_arch(data):

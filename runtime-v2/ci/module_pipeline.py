@@ -267,11 +267,11 @@ def prepare_module_request(unit, candidate_dir, base_root, work_root, producer, 
     if _meta.sha256(archive) != request['host_sha256']:
         raise ValueError('Exact module host download SHA256 differs')
     host_type, series = unit['host']['type'], unit['host']['series']
-    prefix = base_root / 'packages' / host_type / series
+    prefix = base_root / 'package' / host_type / series
     if prefix.exists():
         _hosts.verify_host_archive(archive, request['host_sha256'], prefix, host_type, series)
     else:
-        _hosts.extract_host_archive(archive, request['host_sha256'], base_root / 'packages', host_type, series, request['host_version'])
+        _hosts.extract_host_archive(archive, request['host_sha256'], base_root / 'package', host_type, series, request['host_version'])
     probe = (_hosts.probe_php_host if host_type == 'php' else _hosts.probe_postgresql_host)(
         prefix, request['host_version'], request['host_sha256'], unit['arch'])
     if {key: probe['host'][key] for key in ('type', 'series', 'abi')} != unit['host']:

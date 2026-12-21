@@ -67,7 +67,7 @@ def core_provides(archive, host, *, os_name="macos", seven_zip=None):
     # Reuse the existing safe archive/version contract, without running a host
     # program on the Ubuntu metadata finalizer or trusting a mutable install tree.
     with tempfile.TemporaryDirectory(prefix='.module-core-controls-') as directory:
-        prefix = _hosts.extract_host_archive(archive, host['package_sha256'], Path(directory) / 'packages',
+        prefix = _hosts.extract_host_archive(archive, host['package_sha256'], Path(directory) / 'package',
                                              'postgresql', host['series'], host['version'])
         return set(controls(prefix / 'share/extension'))
 

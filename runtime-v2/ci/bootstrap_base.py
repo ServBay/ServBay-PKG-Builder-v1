@@ -44,8 +44,12 @@ def extract_base(path, destination):
         archive.extractall(destination)
 
 
+def _package_dir(os_name):
+    return "package" if os_name == "macos" else "packages"
+
+
 def verify_base(root, arch, *, os_name="macos"):
-    common = root / "packages/common"
+    common = root / _package_dir(os_name) / "common"
     if not (common / "include").is_dir() or not (common / "lib").is_dir():
         raise ValueError("The v2 base needs both Runtime libraries and Devlib headers")
     if os_name == "linux":
@@ -146,15 +150,24 @@ def bootstrap(arch, env, *, os_name=None):
                 if sha256(target) != expected:
                     raise ValueError(f"SHA256 mismatch for {kind}")
                 extract_base(target, candidate)
+            if os_name == "macos":
+                # Runtime v2.1.5+ dylibs, .pc files, and *-config scripts embed
+                # singular /Applications/ServBay/package/common/... while the
+                # public tarball retains a top-level packages/common/ prefix.
+                # Materialize the real directory at package/common (no plural
+                # symlink) so builds never emit dual singular+plural LC_RPATHs.
+                (candidate / "packages").rename(candidate / "package")
             verify_base(candidate, arch, os_name=os_name)
             (candidate / marker.name).write_text(json.dumps(identity, sort_keys=True) + "\n")
             os.replace(candidate, base)
-    # Runtime v2.1.5+ dylibs embed singular /Applications/ServBay/package/common/... LC_ID_DYLIB
-    # while the base archive unpacks to packages/common/...; maintain a compat symlink so
-    # configure probes and build-time tools linked against common dylibs resolve under SIP.
-    pkg_link = base / "package"
-    if not pkg_link.exists() and not pkg_link.is_symlink():
-        os.symlink("packages", pkg_link)
+    if os_name == "macos":
+        plural_dir = base / "packages"
+        if plural_dir.exists() or plural_dir.is_symlink():
+            raise ValueError(f"Refusing to build with legacy plural base path present: {plural_dir}")
+    else:
+        pkg_link = base / "package"
+        if not pkg_link.exists() and not pkg_link.is_symlink():
+            os.symlink("packages", pkg_link)
     print(f"devlib_version={identity['version']}")
     if env.get("GITHUB_OUTPUT"):
         with Path(env["GITHUB_OUTPUT"]).open("a") as handle:
