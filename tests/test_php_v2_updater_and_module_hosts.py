@@ -433,6 +433,7 @@ class ModuleUpdaterGuardsTests(unittest.TestCase):
         macos_wf = (ROOT / ".github/workflows/build-macos.yml").read_text(encoding="utf-8")
         self.assertNotIn("mod_pkgs+=(bison boost)", macos_wf)
         self.assertIn("mod_pkgs+=(bison)", macos_wf)
+        self.assertIn('[ "$PKG" = "mono" ]', macos_wf)
         build_sh = (ROOT / "runtime-v2/scripts/build_package.sh").read_text(encoding="utf-8")
         self.assertIn("boost-${boost_ver}-b2-nodocs.tar.xz", build_sh)
         self.assertIn("BoostConfig.cmake", build_sh)

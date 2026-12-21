@@ -300,7 +300,7 @@ jobs:
           if [ "$PKG" = "php" ] || [ "$PKG" = "postgresql" ] || [ "$PKG" = "mysql" ] || [ "$PKG" = "mariadb" ]; then
             base_pkgs+=(bison)
           fi
-          if [ "$PKG" = "ruby" ] || [ "$PKG" = "memcached" ] || ([ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]); then
+          if [ "$PKG" = "ruby" ] || [ "$PKG" = "memcached" ] || [ "$PKG" = "mono" ] || ([ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]); then
             base_pkgs+=(automake)
           fi
           if [ "$PKG" = "php" ] && [[ "$VERSION" =~ (alpha|beta|RC|rc|dev) ]]; then
