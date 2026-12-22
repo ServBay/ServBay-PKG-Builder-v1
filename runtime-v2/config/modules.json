@@ -431,54 +431,54 @@
       "12": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.4.6"
+        "postgis": "3.4.7"
       },
       "13": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.4.6",
+        "postgis": "3.4.7",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       },
       "14": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.4.6",
+        "postgis": "3.4.7",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       },
       "15": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.4.6",
+        "postgis": "3.4.7",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       },
       "16": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.4.6",
+        "postgis": "3.4.7",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       },
       "17": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.4.6",
+        "postgis": "3.4.7",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       },
       "18": {
         "pg_jieba": "2.0.1.1",
         "zhparser": "2.3",
-        "postgis": "3.5.7",
+        "postgis": "3.5.8",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       },
       "19": {
         "pg_jieba": "2.0.1",
         "zhparser": "2.3",
-        "postgis": "3.5.7",
+        "postgis": "3.5.8",
         "pgrouting": "3.8.0",
         "pgvector": "0.8.7"
       }
