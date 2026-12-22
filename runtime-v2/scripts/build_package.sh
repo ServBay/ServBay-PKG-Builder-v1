@@ -241,7 +241,7 @@ get_download_url() {
             echo "https://archive.mariadb.org/mariadb-${version}/source/${sourceFilename}" ;;
         "mysql")
             local version_major_mysql=$(echo "$version" | awk -F. '{print $1"."$2}')
-            echo "https://cdn.mysql.com/Downloads/MySQL-${version_major_mysql}/${sourceFilename}" ;;
+            echo "https://cdn.mysql.com/Downloads/MySQL-${version_major_mysql}/${sourceFilename} https://downloads.mysql.com/archives/get/p/23/file/${sourceFilename} https://github.com/mysql/mysql-server/archive/refs/tags/mysql-${version}.tar.gz" ;;
         "redis")
             echo "https://github.com/redis/redis/archive/refs/tags/${version}.tar.gz" ;;
         "memcached")
