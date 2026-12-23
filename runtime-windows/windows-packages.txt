@@ -161,9 +161,9 @@ disk-cleaner	1.0.0
 # cloudflared	2026.12.2
 # frp	0.72.1
 # pinggy	0.7.3
-ngrok	3.39.17	bUMDy4i8irm
+# ngrok	3.39.17	bUMDy4i8irm
 # bun	1.5.0
-deno	2.9.10
+# deno	2.9.10
 # apache	2.4.72
 # caddy	2.11.9
 # mongodb	4.4.32
