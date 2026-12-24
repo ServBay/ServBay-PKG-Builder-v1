@@ -343,7 +343,7 @@
         "xdebug": "3.5.3",
         "scws": "1.2.4-pre",
         "apcu": "5.2.0",
-        "phpredis": "6.3.0"
+        "phpredis": "6.4.0"
       },
       "8.2": {
         "imagick": "3.8.1",
@@ -357,7 +357,7 @@
         "xdebug": "3.5.3",
         "scws": "1.2.4-pre",
         "apcu": "5.2.0",
-        "phpredis": "6.3.0"
+        "phpredis": "6.4.0"
       },
       "8.3": {
         "imagick": "3.8.1",
@@ -371,7 +371,7 @@
         "xdebug": "3.5.3",
         "scws": "1.2.4-pre",
         "apcu": "5.2.0",
-        "phpredis": "6.3.0"
+        "phpredis": "6.4.0"
       },
       "8.4": {
         "imap": "1.0.3",
@@ -386,7 +386,7 @@
         "xdebug": "3.5.3",
         "scws": "1.2.4-pre",
         "apcu": "5.2.0",
-        "phpredis": "6.3.0"
+        "phpredis": "6.4.0"
       },
       "8.5": {
         "imap": "1.0.3",
@@ -401,7 +401,7 @@
         "xdebug": "3.5.3",
         "scws": "1.2.4-pre",
         "apcu": "5.2.0",
-        "phpredis": "6.3.0"
+        "phpredis": "6.4.0"
       },
       "8.6": {
         "imap": "1.0.3",
@@ -416,7 +416,7 @@
         "xdebug": "3.4.3",
         "scws": "1.2.4-pre",
         "apcu": "5.2.0",
-        "phpredis": "6.3.0"
+        "phpredis": "6.4.0"
       }
     },
     "postgresql": {
