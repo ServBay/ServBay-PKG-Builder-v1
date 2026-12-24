@@ -157,7 +157,7 @@ jobs:
               set -euo pipefail
               dnf -y install dnf-plugins-core epel-release >/dev/null
               dnf config-manager --set-enabled powertools >/dev/null
-              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch flex bison perl-version perl-Data-Dumper pam-devel krb5-devel python3.11 python3.11-pip >/dev/null
+              dnf -y install gcc-toolset-12 gcc-toolset-12-gcc-c++ make cmake ninja-build autoconf automake libtool pkgconfig binutils patch flex bison perl-version perl-Data-Dumper krb5-devel python3.11 python3.11-pip >/dev/null
               python3.11 -m pip install -q --no-cache-dir patchelf && hash -r
               source /opt/rh/gcc-toolset-12/enable
               ln -sfn /opt/servbay/packages /opt/servbay/package
@@ -226,7 +226,8 @@ jobs:
                   rm -rf /tmp/imap-uw && cp -a "${COMMON}/imap-uw" /tmp/imap-uw
                   sed -i "s|os_mac.h|os_lnx.h|g" /tmp/imap-uw/include/osdep.h
                   export CFLAGS="${CFLAGS:-} -I/tmp/imap-uw/include -Wno-incompatible-pointer-types"
-                  export LDFLAGS="${LDFLAGS} -L/tmp/imap-uw/lib"
+                  export LDFLAGS="${LDFLAGS} -L/tmp/imap-uw/lib -Wl,--as-needed"
+                  export ac_cv_lib_pam_pam_start=no
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
                     CONFIGURE_ARGS="--with-imap=/tmp/imap-uw --with-imap-ssl=${OPENSSL_PREFIX}"
                   fi
@@ -267,6 +268,9 @@ jobs:
                   fi
                   sed -i "s/sw_usleep(/usleep(/g" src/core/misc.cc 2>/dev/null || true
                 elif [[ "${MOD_NAME}" == "imagick" ]]; then
+                  # Runtime ImageMagick is built without OpenMP; disable imagick OpenMP shutdown probe
+                  # so imagick.so does not pull an unbundled host libgomp.so.1 (OMP_5.0) dependency.
+                  export ac_cv_func_omp_pause_resource_all=no
                   if [[ -z "${CONFIGURE_ARGS}" ]]; then
                     CONFIGURE_ARGS="--with-imagick=${COMMON}"
                   fi
@@ -358,16 +362,20 @@ jobs:
                 EXT_REL="$("${HOST_PREFIX}/bin/php-config" --extension-dir | sed "s|^.*/lib/php/extensions/|lib/php/extensions/|")"
                 echo "${EXT_REL}" > /work/ext_rel.txt
                 cp modules/*.so /work/mod-stage/
-                for f in /work/mod-stage/*.so; do
-                  strip --strip-unneeded "$f" || true
-                  patchelf --force-rpath --set-rpath "\$ORIGIN:\$ORIGIN/../../../../../common/lib:\$ORIGIN/../../../../../common/openssl/3.5/lib" "$f"
-                done
+                python3.11 /work/runtime-v2/linux/build_linux_pkg.py \
+                  --relocate-module \
+                  --host-type php \
+                  --host-series "${HOST_SERIES}" \
+                  --extension-dir "${EXT_REL}" \
+                  --stage-dir /work/mod-stage
               else
                 HOST_PREFIX="/opt/servbay/packages/postgresql/${HOST_SERIES}"
                 export PATH="${HOST_PREFIX}/bin:${PATH}"
                 export SCWS_HOME="${COMMON}"
                 if [[ "${MOD_NAME}" == "postgis" ]]; then
-                  [[ -f /work/runtime-v2/patch/pgsql/postgis-limits-h.patch ]] && patch -p1 < /work/runtime-v2/patch/pgsql/postgis-limits-h.patch
+                  if [[ -f /work/runtime-v2/patch/pgsql/postgis-limits-h.patch ]] && ! grep -q "<limits.h>" postgis/gserialized_typmod.c; then
+                    patch -p1 < /work/runtime-v2/patch/pgsql/postgis-limits-h.patch
+                  fi
                   export CFLAGS="${CFLAGS:-} -I${COMMON}/include/libxml2 -I${COMMON}/include"
                   export CXXFLAGS="${CXXFLAGS:-} -std=c++17 -I${COMMON}/include/libxml2 -I${COMMON}/include"
                   export LDFLAGS="${LDFLAGS} -lxml2 -lz -lpthread -licui18n -licuuc -licudata -lm"
@@ -396,13 +404,11 @@ jobs:
                 fi
                 mkdir -p /work/mod-stage
                 cp -a "/work/pg-dest${HOST_PREFIX}/." /work/mod-stage/
-                find /work/mod-stage -type f | while read -r f; do
-                  if python3.11 -c "import sys; sys.exit(0 if open(sys.argv[1], \"rb\").read(4) == bytes([127]) + b\"ELF\" else 1)" "$f" 2>/dev/null; then
-                    strip --strip-unneeded "$f" || true
-                    rel="$(python3.11 -c "import os,sys; print(os.path.relpath(\"/opt/servbay/packages/common\", os.path.dirname(sys.argv[1])))" "/opt/servbay/packages/postgresql/${HOST_SERIES}/${f#/work/mod-stage/}")"
-                    patchelf --force-rpath --set-rpath "\$ORIGIN:\$ORIGIN/${rel}/lib:\$ORIGIN/${rel}/openssl/3.5/lib" "$f" || true
-                  fi
-                done
+                python3.11 /work/runtime-v2/linux/build_linux_pkg.py \
+                  --relocate-module \
+                  --host-type postgresql \
+                  --host-series "${HOST_SERIES}" \
+                  --stage-dir /work/mod-stage
               fi
             '
 
@@ -427,7 +433,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY' >> "${GITHUB_OUTPUT}"
-          import importlib.util, json, os, subprocess
+          import importlib.util, json, os, shutil, subprocess, tempfile
           from pathlib import Path
 
           def load(name, rel):
@@ -438,16 +444,26 @@ jobs:
 
           module_manifest = load("mm", "runtime-v2/ci/module_manifest.py")
           package_meta = load("pm", "runtime/ci/package_meta.py")
+          build_linux_pkg = load("blp", "runtime-v2/linux/build_linux_pkg.py")
 
           host_type = os.environ["HOST_TYPE"]
           series = os.environ["HOST_SERIES"]
+          host_version = os.environ["HOST_VERSION"]
           arch = os.environ["MOD_ARCH"]
           mod_name = os.environ["MOD_NAME"]
           mod_ver = os.environ["MOD_VERSION"]
           kind = "php-extension" if host_type == "php" else "postgresql-extension"
+          runtime_common = Path(os.environ["SERVBAY_BASE_FULL_PATH"], "packages/common").resolve()
+          host_root_common = Path("host-root/common")
+          if host_root_common.is_symlink() or host_root_common.exists():
+              host_root_common.unlink()
+          host_root_common.symlink_to(runtime_common)
+
+          clean_env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+          legacy_env = {**clean_env, "LD_LIBRARY_PATH": str(runtime_common / "lib")}
 
           if host_type == "php":
-              host_prefix = Path("host-root/php") / series
+              host_prefix = (Path("host-root/php") / series).resolve()
               php_bin = host_prefix / "bin/php"
               info = subprocess.run([str(php_bin), "-n", "-i"], check=True, capture_output=True, text=True).stdout
               def field(label):
@@ -472,26 +488,96 @@ jobs:
               ini_lines = "".join(f"{directive}={p.name}\n" for p in so_files)
               configs = [{"scope": "config", "install_path": f"conf.d/{mod_name}.ini",
                           "mode": "0644", "content": ini_lines}]
-              # Smoke-load every built .so against the exact target PHP binary
-              smoke_cmd = [str(php_bin), "-n", "-d", "display_errors=stderr"]
-              for p in so_files:
-                  smoke_cmd.extend(["-d", f"{directive}={p.resolve()}"])
-              smoke_cmd.extend(["-r", "echo implode(',', get_loaded_extensions());"])
-              smoke = subprocess.run(smoke_cmd, check=True, capture_output=True, text=True, timeout=30)
-              bad_err = [l for l in smoke.stderr.splitlines() if l.strip() and "Missing arginfo" not in l]
-              if bad_err:
-                  raise RuntimeError("PHP extension smoke test stderr: " + "\n".join(bad_err))
-              loaded_lower = {x.strip().lower() for x in smoke.stdout.split(",")}
-              for prov in provides:
-                  if prov.lower() not in loaded_lower:
-                      raise RuntimeError(f"Extension {prov} failed to load; loaded={smoke.stdout}")
+
+              # Static ELF DT_RPATH + DT_NEEDED closure gate (both flat and nested layouts)
+              build_linux_pkg.verify_linux_module_elfs(
+                  stage_dir=Path("mod-stage"),
+                  host_type="php",
+                  host_series=series,
+                  host_version=host_version,
+                  arch=arch,
+                  runtime_common=runtime_common,
+                  extension_dir=ext_dir,
+                  host_prefix=host_prefix,
+              )
+
+              # Real-install-layout dual-mode smoke test (clean NO LD_LIBRARY_PATH + legacy LD_LIBRARY_PATH)
+              # in BOTH flat (php/<series>/<ext_dir>) and nested (php/<series>/<version>/<ext_dir>) trees.
+              with tempfile.TemporaryDirectory(prefix="servbay-php-mod-smoke-") as sb:
+                  sb_root = Path(sb)
+                  (sb_root / "common").symlink_to(runtime_common)
+                  for layout_name, rel_base in (
+                      ("flat", Path("php") / series / ext_dir),
+                      ("nested", Path("php") / series / host_version / ext_dir),
+                  ):
+                      real_ext_dir = sb_root / rel_base
+                      real_ext_dir.mkdir(parents=True, exist_ok=True)
+                      copied = []
+                      for p in so_files:
+                          dst = real_ext_dir / p.name
+                          shutil.copy2(p, dst)
+                          copied.append(dst)
+                      for mode_name, run_env in (("clean", clean_env), ("legacy_ld_lp", legacy_env)):
+                          smoke_cmd = [str(php_bin), "-n", "-d", "display_errors=stderr"]
+                          for dst in copied:
+                              smoke_cmd.extend(["-d", f"{directive}={dst}"])
+                          smoke_cmd.extend(["-r", "echo implode(',', get_loaded_extensions());"])
+                          smoke = subprocess.run(smoke_cmd, check=True, capture_output=True, text=True, timeout=30, env=run_env)
+                          bad_err = [l for l in smoke.stderr.splitlines() if l.strip() and "Missing arginfo" not in l]
+                          if bad_err:
+                              raise RuntimeError(f"PHP extension smoke test stderr ({layout_name}/{mode_name}): " + "\n".join(bad_err))
+                          loaded_lower = {x.strip().lower() for x in smoke.stdout.split(",")}
+                          for prov in provides:
+                              if prov.lower() not in loaded_lower:
+                                  raise RuntimeError(f"Extension {prov} failed to load ({layout_name}/{mode_name}); loaded={smoke.stdout}")
           else:
+              host_prefix = (Path("host-root/postgresql") / series).resolve()
               abi = {"major": int(series)}
               ext_dir = None
               configs = []
               provides = sorted({p.stem for p in Path("mod-stage").rglob("*.control")})
               if not provides:
                   provides = [mod_name]
+
+              # Static ELF DT_RPATH + DT_NEEDED closure gate (both flat and nested layouts)
+              build_linux_pkg.verify_linux_module_elfs(
+                  stage_dir=Path("mod-stage"),
+                  host_type="postgresql",
+                  host_series=series,
+                  host_version=host_version,
+                  arch=arch,
+                  runtime_common=runtime_common,
+                  host_prefix=host_prefix,
+              )
+
+              # Clean dynamic-linker smoke check for any packaged PG extension CLI binaries (e.g. postgis bin/pgsql2shp)
+              bin_dir = Path("mod-stage/bin")
+              if bin_dir.is_dir():
+                  with tempfile.TemporaryDirectory(prefix="servbay-pg-mod-smoke-") as sb:
+                      sb_root = Path(sb)
+                      (sb_root / "common").symlink_to(runtime_common)
+                      for layout_name, host_rel in (
+                          ("flat", Path("postgresql") / series),
+                          ("nested", Path("postgresql") / series / host_version),
+                      ):
+                          sb_host = sb_root / host_rel
+                          (sb_host / "bin").mkdir(parents=True, exist_ok=True)
+                          if (host_prefix / "lib").is_dir():
+                              (sb_host / "lib").symlink_to(host_prefix / "lib")
+                          for exe in sorted(bin_dir.iterdir()):
+                              if exe.is_symlink() or not exe.is_file():
+                                  continue
+                              if exe.open("rb").read(4) != b"\x7fELF":
+                                  continue
+                              dst = sb_host / "bin" / exe.name
+                              shutil.copy2(exe, dst)
+                              for mode_name, run_env in (("clean", clean_env), ("legacy_ld_lp", legacy_env)):
+                                  proc = subprocess.run([str(dst), "-?"], capture_output=True, text=True, timeout=15, env=run_env)
+                                  combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+                                  if proc.returncode == 127 or "error while loading shared libraries" in combined:
+                                      raise RuntimeError(
+                                          f"PG module CLI binary {exe.name} failed dynamic-link smoke ({layout_name}/{mode_name}): rc={proc.returncode} {combined.strip()}"
+                                      )
 
           host = {
               "type": host_type,

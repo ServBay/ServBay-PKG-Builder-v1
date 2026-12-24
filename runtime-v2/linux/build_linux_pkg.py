@@ -11,10 +11,12 @@ import hashlib
 import importlib.util
 import json
 import os
+import posixpath
 import re
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -131,12 +133,12 @@ def _bundle_default_php_modules(
 
     ext_dir = payload_root / "lib" / "php" / "extensions" / ext_dir_name
     ext_dir.mkdir(parents=True, exist_ok=True)
-    # 5-level ($ORIGIN/../../../../../common/...) for package/php/<series>/lib/php/extensions/<abi>/
-    # and 6-level ($ORIGIN/../../../../../../common/...) for package/php/<series>/<version>/lib/php/extensions/<abi>/
-    rpath_val = (
-        "$ORIGIN:"
-        "$ORIGIN/../../../../../common/lib:$ORIGIN/../../../../../common/openssl/3.5/lib:"
-        "$ORIGIN/../../../../../../common/lib:$ORIGIN/../../../../../../common/openssl/3.5/lib"
+    # 6-level ($ORIGIN/../../../../../../common/...) for package/php/<series>/lib/php/extensions/<abi>/
+    # and 7-level ($ORIGIN/../../../../../../../common/...) for package/php/<series>/<version>/lib/php/extensions/<abi>/
+    rpath_val = compute_module_rpath(
+        "php",
+        series,
+        f"lib/php/extensions/{ext_dir_name}/placeholder.so",
     )
     patchelf_bin = shutil.which("patchelf")
 
@@ -295,6 +297,319 @@ def verify_elf_needed(payload_root: Path, pkg_name: str, runtime_common: Path | 
         )
 
 
+def compute_module_rpath(host_type: str, host_series: str, install_rel_path: str) -> str:
+    """Compute exact flat + versioned-nested $ORIGIN DT_RPATH for a Linux v2 module ELF.
+
+    install_rel_path is relative to the host prefix (e.g.
+      'lib/php/extensions/no-debug-non-zts-20190902/imagick.so' for PHP, or
+      'bin/pgsql2shp' / 'lib/postgis-3.so' for PostgreSQL).
+    """
+    if host_type not in ("php", "postgresql"):
+        raise ValueError(f"Unsupported Linux module host_type: {host_type!r}")
+    norm_rel = posixpath.normpath(install_rel_path.lstrip("/"))
+    if norm_rel in ("", ".") or norm_rel.startswith("../"):
+        raise ValueError(f"Invalid module install_rel_path: {install_rel_path!r}")
+    flat_host = f"/opt/servbay/package/{host_type}/{host_series}"
+    flat_dir = posixpath.dirname(posixpath.join(flat_host, norm_rel))
+    rel_common = posixpath.relpath("/opt/servbay/package/common", flat_dir)
+    cands = ["$ORIGIN"]
+    if host_type == "postgresql":
+        rel_host_lib = posixpath.relpath(posixpath.join(flat_host, "lib"), flat_dir)
+        if rel_host_lib != ".":
+            cands.append(f"$ORIGIN/{rel_host_lib}")
+    cands.extend([
+        f"$ORIGIN/{rel_common}/lib",
+        f"$ORIGIN/{rel_common}/openssl/3.5/lib",
+        f"$ORIGIN/../{rel_common}/lib",
+        f"$ORIGIN/../{rel_common}/openssl/3.5/lib",
+    ])
+    return ":".join(dict.fromkeys(cands))
+
+
+def _parse_elf64_dynamic_and_verneed(data: bytes) -> dict | None:
+    """Pure-Python ELF64 LE parser for DT_NEEDED, DT_RPATH, DT_RUNPATH, arch, GLIBC/GLIBCXX versions."""
+    if len(data) < 64 or data[:4] != b"\x7fELF":
+        return None
+    endian = ">" if data[5] == 2 else "<"
+    if struct.unpack_from(endian + "H", data, 16)[0] == 1:  # ET_REL
+        return None
+    if data[4] != 2 or data[5] != 1:
+        raise ValueError("Only 64-bit little-endian ELF binaries are supported for Linux v2")
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    if e_type not in (2, 3):
+        return None
+    e_shoff = struct.unpack_from("<Q", data, 40)[0]
+    e_shentsize, e_shnum = struct.unpack_from("<HH", data, 58)
+    needed: list[str] = []
+    rpaths: list[str] = []
+    runpaths: list[str] = []
+    glibc_versions: list[str] = []
+    glibcxx_versions: list[str] = []
+
+    if e_shoff and e_shnum and e_shentsize >= 64 and e_shoff + e_shnum * e_shentsize <= len(data):
+        sections = [
+            struct.unpack_from("<IIQQQQII", data, e_shoff + idx * e_shentsize)
+            for idx in range(e_shnum)
+        ]
+
+        def read_cstr(blob: bytes, pos: int) -> str:
+            if pos >= len(blob):
+                return ""
+            end = blob.find(b"\x00", pos)
+            return (blob[pos:] if end == -1 else blob[pos:end]).decode("utf-8", errors="replace")
+
+        for _, sh_type, _, _, sh_offset, sh_size, sh_link, sh_info in sections:
+            if sh_offset + sh_size > len(data) or sh_link >= len(sections):
+                continue
+            str_off, str_size = sections[sh_link][4], sections[sh_link][5]
+            strtab = data[str_off:str_off + str_size]
+            if sh_type == 6:  # SHT_DYNAMIC
+                for dpos in range(sh_offset, sh_offset + sh_size - 15, 16):
+                    d_tag, d_val = struct.unpack_from("<qQ", data, dpos)
+                    if d_tag == 0:
+                        break
+                    if d_tag == 1:  # DT_NEEDED
+                        needed.append(read_cstr(strtab, d_val))
+                    elif d_tag == 15:  # DT_RPATH
+                        rpaths.extend(e for e in read_cstr(strtab, d_val).split(":") if e)
+                    elif d_tag == 29:  # DT_RUNPATH
+                        runpaths.extend(e for e in read_cstr(strtab, d_val).split(":") if e)
+            elif sh_type == 0x6FFFFFFE:  # SHT_GNU_verneed
+                pos, end = sh_offset, sh_offset + sh_size
+                for _ in range(sh_info or 1024):
+                    if pos + 16 > end:
+                        break
+                    _, vn_cnt, _, vn_aux, vn_next = struct.unpack_from("<HHIII", data, pos)
+                    aux = pos + vn_aux
+                    for _ in range(vn_cnt):
+                        if aux + 16 > end:
+                            break
+                        _, _, _, vna_name, vna_next = struct.unpack_from("<IHHII", data, aux)
+                        tag = read_cstr(strtab, vna_name)
+                        if tag.startswith("GLIBC_"):
+                            ver = tag[len("GLIBC_"):]
+                            if re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", ver):
+                                glibc_versions.append(ver)
+                        elif tag.startswith("GLIBCXX_"):
+                            ver = tag[len("GLIBCXX_"):]
+                            if re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", ver):
+                                glibcxx_versions.append(ver)
+                        if not vna_next:
+                            break
+                        aux += vna_next
+                    if not vn_next:
+                        break
+                    pos += vn_next
+
+    return {
+        "e_type": e_type,
+        "e_machine": e_machine,
+        "needed": needed,
+        "rpaths": rpaths,
+        "runpaths": runpaths,
+        "glibc_versions": glibc_versions,
+        "glibcxx_versions": glibcxx_versions,
+    }
+
+
+def verify_linux_module_elfs(
+    *,
+    stage_dir: Path,
+    host_type: str,
+    host_series: str,
+    host_version: str,
+    arch: str,
+    runtime_common: Path,
+    extension_dir: str | None = None,
+    host_prefix: Path | None = None,
+    max_glibc: str = "2.28",
+    max_glibcxx: str = "3.4.25",
+) -> None:
+    """Strict pure-Python ELF closure gate for Linux v2 PHP & PostgreSQL extension modules.
+
+    Verifies every staged ELF64 binary against BOTH flat (/package/<host>/<series>/...)
+    and nested (/package/<host>/<series>/<version>/...) install layouts:
+      - matching ELF architecture, GLIBC <= max_glibc, GLIBCXX <= max_glibcxx
+      - DT_RPATH (not DT_RUNPATH-only) with $ORIGIN-only entries
+      - DT_RPATH reaches common/lib under BOTH flat and nested layouts
+      - Every non-base DT_NEEDED library physically exists in the $ORIGIN-expanded
+        search directories (module stage, host prefix, or runtime_common) under BOTH layouts
+    """
+    expected_machine = {"x86_64": 0x3E, "arm64": 0xB7}.get(arch)
+    if expected_machine is None:
+        raise ValueError(f"Unsupported Linux ELF architecture: {arch!r}")
+    if host_type not in ("php", "postgresql"):
+        raise ValueError(f"Unsupported Linux module host_type: {host_type!r}")
+    if host_type == "php" and not extension_dir:
+        raise ValueError("extension_dir is required for PHP module ELF verification")
+
+    def ver_tuple(value: str) -> tuple[int, int, int]:
+        parts = tuple(int(p) for p in value.split("."))
+        return parts + (0,) * (3 - len(parts))
+
+    glibc_ceiling = ver_tuple(max_glibc)
+    glibcxx_ceiling = ver_tuple(max_glibcxx)
+    stage_dir = Path(stage_dir).resolve()
+    runtime_common = Path(runtime_common).resolve()
+    host_prefix_resolved = Path(host_prefix).resolve() if host_prefix is not None else None
+
+    if not (runtime_common / "lib").is_dir():
+        raise ValueError(f"runtime_common/lib directory missing: {runtime_common / 'lib'}")
+
+    # Collect virtual relative paths of all staged module files under the host prefix
+    staged_rel_files: set[str] = set()
+    elf_items: list[tuple[Path, str]] = []
+    for item in sorted(stage_dir.rglob("*")):
+        if item.is_symlink() or not item.is_file():
+            continue
+        rel_in_stage = item.relative_to(stage_dir).as_posix()
+        install_rel = (
+            posixpath.join(extension_dir.strip("/"), rel_in_stage)
+            if host_type == "php"
+            else rel_in_stage
+        )
+        staged_rel_files.add(install_rel)
+        with item.open("rb") as fh:
+            if fh.read(4) == b"\x7fELF":
+                elf_items.append((item, install_rel))
+
+    if not elf_items:
+        return
+
+    virtual_root = "/opt/servbay/package"
+    common_virtual = f"{virtual_root}/common"
+    common_lib_virtual = f"{common_virtual}/lib"
+
+    errors: list[str] = []
+    for item, install_rel in elf_items:
+        info = _parse_elf64_dynamic_and_verneed(item.read_bytes())
+        if info is None:
+            continue
+        if info["e_machine"] != expected_machine:
+            errors.append(f"{install_rel}: arch mismatch e_machine={info['e_machine']:#x} (expected {expected_machine:#x})")
+            continue
+        for ver in info["glibc_versions"]:
+            if ver_tuple(ver) > glibc_ceiling:
+                errors.append(f"{install_rel}: requires GLIBC_{ver} > {max_glibc}")
+        for ver in info["glibcxx_versions"]:
+            if ver_tuple(ver) > glibcxx_ceiling:
+                errors.append(f"{install_rel}: requires GLIBCXX_{ver} > {max_glibcxx}")
+        if not info["rpaths"]:
+            if info["runpaths"]:
+                errors.append(f"{install_rel}: uses DT_RUNPATH instead of DT_RPATH (--force-rpath required)")
+            else:
+                errors.append(f"{install_rel}: missing DT_RPATH")
+            continue
+        bad_entries = [e for e in info["rpaths"] if not e.startswith("$ORIGIN")]
+        if bad_entries:
+            errors.append(f"{install_rel}: non-$ORIGIN DT_RPATH entries {bad_entries}")
+            continue
+
+        non_base = [lib for lib in info["needed"] if lib not in STANDARD_LINUX_BASE_LIBS]
+
+        layouts = (
+            ("flat", f"{virtual_root}/{host_type}/{host_series}"),
+            ("nested", f"{virtual_root}/{host_type}/{host_series}/{host_version}"),
+        )
+        for layout_label, host_virtual in layouts:
+            elf_virtual = posixpath.join(host_virtual, install_rel)
+            elf_dir_virtual = posixpath.dirname(elf_virtual)
+            expanded_dirs = [
+                posixpath.normpath(entry.replace("$ORIGIN", elf_dir_virtual, 1))
+                for entry in info["rpaths"]
+            ]
+            if common_lib_virtual not in expanded_dirs:
+                errors.append(
+                    f"{install_rel} ({layout_label}): DT_RPATH does not reach {common_lib_virtual}; got {expanded_dirs}"
+                )
+            missing_libs: list[str] = []
+            for lib in non_base:
+                found = False
+                for vdir in expanded_dirs:
+                    if vdir == common_virtual or vdir.startswith(common_virtual + "/"):
+                        sub = vdir[len(common_virtual):].lstrip("/")
+                        cand = (runtime_common / sub / lib) if sub else (runtime_common / lib)
+                        if cand.exists():
+                            found = True
+                            break
+                    elif vdir == host_virtual or vdir.startswith(host_virtual + "/"):
+                        sub = vdir[len(host_virtual):].lstrip("/")
+                        rel_cand = posixpath.join(sub, lib) if sub else lib
+                        if rel_cand in staged_rel_files:
+                            found = True
+                            break
+                        if host_prefix_resolved is not None and (host_prefix_resolved / rel_cand).exists():
+                            found = True
+                            break
+                if not found:
+                    missing_libs.append(lib)
+            if missing_libs:
+                errors.append(
+                    f"{install_rel} ({layout_label}): unresolved DT_NEEDED {missing_libs} (rpath={info['rpaths']})"
+                )
+
+    if errors:
+        raise ValueError(
+            f"Linux v2 module ELF verification failed ({len(errors)} issue(s)): " + "; ".join(errors[:10])
+        )
+
+
+def relocate_linux_module_stage(
+    *,
+    stage_dir: Path,
+    host_type: str,
+    host_series: str,
+    extension_dir: str | None = None,
+) -> list[tuple[str, str]]:
+    """Strip debug symbols and write flat+nested $ORIGIN DT_RPATH on every staged Linux module ELF."""
+    if host_type == "php" and not extension_dir:
+        raise ValueError("extension_dir is required when relocating PHP module ELFs")
+    stage = Path(stage_dir).resolve()
+    relocated: list[tuple[str, str]] = []
+    for item in sorted(stage.rglob("*")):
+        if item.is_symlink() or not item.is_file():
+            continue
+        hdr = item.open("rb").read(20)
+        if len(hdr) < 20 or hdr[:4] != b"\x7fELF" or hdr[4] != 2 or hdr[5] != 1:
+            continue
+        if struct.unpack_from("<H", hdr, 16)[0] not in (2, 3):
+            continue
+        rel_in_stage = item.relative_to(stage).as_posix()
+        install_rel = (
+            posixpath.join(extension_dir.strip("/"), rel_in_stage)
+            if host_type == "php"
+            else rel_in_stage
+        )
+        mode = item.stat().st_mode
+        if not (mode & 0o200):
+            os.chmod(str(item), mode | 0o200)
+        subprocess.run(["strip", "--strip-unneeded", str(item)], stderr=subprocess.DEVNULL, check=False)
+        rpath = compute_module_rpath(host_type, host_series, install_rel)
+        res = subprocess.run(
+            ["patchelf", "--force-rpath", "--set-rpath", rpath, str(item)],
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode != 0:
+            if "SHT_NOTE" in (res.stderr or ""):
+                subprocess.run(
+                    ["objcopy", "--remove-section=.note.gnu.property", str(item)],
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                subprocess.run(
+                    ["patchelf", "--force-rpath", "--set-rpath", rpath, str(item)],
+                    check=True,
+                )
+            else:
+                raise subprocess.CalledProcessError(res.returncode, res.args, stderr=res.stderr)
+        if not (mode & 0o200):
+            os.chmod(str(item), mode)
+        print(f"Relocated {host_type} module {install_rel} -> DT_RPATH={rpath}")
+        relocated.append((install_rel, rpath))
+    return relocated
+
+
 def pack_staged_linux_package(
     *,
     staged_root: Path,
@@ -390,6 +705,22 @@ def pack_staged_linux_package(
 
 
 def main():
+    if "--relocate-module" in sys.argv[1:]:
+        parser = argparse.ArgumentParser(description="Relocate staged Linux v2 module ELFs with flat+nested DT_RPATH.")
+        parser.add_argument("--relocate-module", action="store_true")
+        parser.add_argument("--host-type", required=True, choices=("php", "postgresql"))
+        parser.add_argument("--host-series", required=True)
+        parser.add_argument("--stage-dir", required=True, type=Path)
+        parser.add_argument("--extension-dir", default=None)
+        args = parser.parse_args()
+        relocate_linux_module_stage(
+            stage_dir=args.stage_dir,
+            host_type=args.host_type,
+            host_series=args.host_series,
+            extension_dir=args.extension_dir,
+        )
+        return 0
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staged-root", required=True, type=Path)
     parser.add_argument("--name", required=True)
