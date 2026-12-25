@@ -91,7 +91,7 @@
 # ruby	3.3.14
 # ruby	3.4.13
 # ruby	4.0.10
-rust	1.101.0
+# rust	1.101.0
 # mysql	5.1.73
 # mysql	5.5.62
 # mysql	5.6.51
@@ -146,11 +146,11 @@ rust	1.101.0
 # redis	7.4.11
 # composer	2.2.34
 # composer	2.11.4
-# adminer	6.3.3
+adminer	6.3.4
 # git	2.56.1
 # openssl	3.6.1
 # phpmyadmin	5.2.3
-# ollama	0.40.25
+ollama	0.40.26
 # memcached	1.6.47
 # mailpit	1.35.1
 ai-gateway	1.0.0
