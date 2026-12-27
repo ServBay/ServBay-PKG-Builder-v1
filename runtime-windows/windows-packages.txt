@@ -157,7 +157,7 @@ ai-gateway	1.0.0
 disk-cleaner	1.0.0
 # minio	2025.10.15
 # meilisearch	1.60.2
-simple-acme	2.4.2
+# simple-acme	2.4.2
 # cloudflared	2026.12.2
 # frp	0.72.1
 # pinggy	0.7.3
