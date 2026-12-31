@@ -14,7 +14,7 @@
 # php	8.3.38	php-8.3.38-windows-x64.zip
 # php	8.4.29	php-8.4.29-windows-x64.zip
 # php	8.5.14	php-8.5.14-windows-x64.zip
-php	8.6.2RC1	php-8.6.2RC1-windows-x64.zip
+# php	8.6.2RC1	php-8.6.2RC1-windows-x64.zip
 # node	12.22.12
 # node	13.14.0
 # node	14.21.3
@@ -160,7 +160,7 @@ disk-cleaner	1.0.0
 # simple-acme	2.4.2
 # cloudflared	2026.12.2
 # frp	0.73.0
-pinggy	0.7.4
+# pinggy	0.7.4
 # ngrok	3.39.17	bUMDy4i8irm
 # bun	1.5.0
 # deno	2.9.10
