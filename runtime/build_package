@@ -3242,6 +3242,69 @@ build_ollama() {
             return 1
         fi
 
+        # Strip runner/build-tree LC_RPATH entries left by CMake on x86_64 CPU/BLAS
+        # backend plugins (libggml-*.so already carry @loader_path).
+        if [[ -d "${payload_dir}/lib/ollama" ]]; then
+            log_message "INFO" "Cleaning build-tree LC_RPATH entries from Ollama native libraries..."
+            if ! python3 - "${payload_dir}/lib/ollama" "${PWD}" <<'PY'
+import os, subprocess, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+src_roots = tuple(sorted({
+    os.path.normpath(sys.argv[2]).rstrip("/") + "/",
+    os.path.realpath(sys.argv[2]).rstrip("/") + "/",
+    "/Users/runner/",
+    "/private/var/folders/",
+}))
+magics = (
+    b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+    b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
+)
+for p in sorted(root.rglob("*")):
+    if p.is_symlink() or not p.is_file():
+        continue
+    try:
+        with p.open("rb") as fh:
+            if fh.read(4) not in magics:
+                continue
+    except OSError:
+        continue
+    out = subprocess.run(["/usr/bin/otool", "-l", str(p)], check=True, capture_output=True, text=True).stdout
+    bad, cur = [], None
+    for raw in out.splitlines():
+        line = raw.strip()
+        if line.startswith("cmd "):
+            parts = line.split()
+            cur = parts[1] if len(parts) > 1 else None
+        elif cur == "LC_RPATH" and line.startswith("path "):
+            rp = line[5:].split(" (offset", 1)[0].strip()
+            if any(rp.startswith(pref) for pref in src_roots) and rp not in bad:
+                bad.append(rp)
+    if not bad:
+        continue
+    args = []
+    for rp in bad:
+        args.extend(["-delete_rpath", rp])
+    orig_mode = p.stat().st_mode
+    if not (orig_mode & 0o200):
+        p.chmod(orig_mode | 0o200)
+    try:
+        subprocess.run(["/usr/bin/install_name_tool", *args, str(p)], check=True)
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(p)], check=True)
+    finally:
+        if not (orig_mode & 0o200):
+            p.chmod(orig_mode)
+PY
+            then
+                log_message "ERROR" "Failed to clean build-tree LC_RPATH entries in Ollama libraries."
+                cd "$SERVBAY_BUILD_DIR"
+                return 1
+            fi
+        fi
+
         if ! "${payload_dir}/lib/ollama/llama-server" --version >/dev/null; then
             log_message "ERROR" "Ollama llama-server failed to start; check its bundled runtime dependencies."
             cd "$SERVBAY_BUILD_DIR"
@@ -3655,6 +3718,56 @@ build_openjdk() {
         rm -rf "${final_install_path}/Contents"
     fi
 
+    # Azul Zulu ships libjawt.dylib and libosxui.dylib with both @loader_path
+    # and @loader_path/. in LC_RPATH; strip the redundant @loader_path/. entry
+    # (bin/java carries disable-library-validation so ad-hoc re-signing works).
+    log_message "INFO" "Cleaning redundant @loader_path/. LC_RPATH entries in OpenJDK..."
+    if ! python3 - "${final_install_path}" <<'PY'
+import subprocess, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+magics = (
+    b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+    b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
+)
+for p in sorted(root.rglob("*.dylib")):
+    if p.is_symlink() or not p.is_file():
+        continue
+    try:
+        with p.open("rb") as fh:
+            if fh.read(4) not in magics:
+                continue
+    except OSError:
+        continue
+    out = subprocess.run(["/usr/bin/otool", "-l", str(p)], check=True, capture_output=True, text=True).stdout
+    rpaths, cur = set(), None
+    for raw in out.splitlines():
+        line = raw.strip()
+        if line.startswith("cmd "):
+            parts = line.split()
+            cur = parts[1] if len(parts) > 1 else None
+        elif cur == "LC_RPATH" and line.startswith("path "):
+            rpaths.add(line[5:].split(" (offset", 1)[0].strip())
+    if "@loader_path" not in rpaths or "@loader_path/." not in rpaths:
+        continue
+    orig_mode = p.stat().st_mode
+    if not (orig_mode & 0o200):
+        p.chmod(orig_mode | 0o200)
+    try:
+        subprocess.run(["/usr/bin/install_name_tool", "-delete_rpath", "@loader_path/.", str(p)], check=True)
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(p)], check=True)
+    finally:
+        if not (orig_mode & 0o200):
+            p.chmod(orig_mode)
+PY
+    then
+        log_message "ERROR" "Failed to clean redundant LC_RPATH entries for ${packageFullName}"
+        return 1
+    fi
+
     log_message "INFO" "OpenJDK setup complete."
 }
 
@@ -3728,6 +3841,66 @@ build_rust() {
     if [[ $? -ne 0 ]]; then
         log_message "ERROR" "Rust install.sh script failed."
         cd "$SERVBAY_BUILD_DIR" # Ensure we cd back even on failure
+        return 1
+    fi
+
+    # Upstream macOS Rust tarballs ship rust-lld with a stale CI build LC_RPATH
+    # (/Users/runner/work/rust/rust/build/.../llvm/lib) alongside valid
+    # @loader_path entries. Strip those dead host paths and ad-hoc re-sign.
+    log_message "INFO" "Cleaning stale upstream CI LC_RPATH entries from Rust binaries..."
+    if ! python3 - "${prefix}" <<'PY'
+import subprocess, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+bad_prefixes = ("/Users/runner/", "/private/var/folders/")
+magics = (
+    b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+    b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
+)
+for p in sorted(root.rglob("*")):
+    if p.is_symlink() or not p.is_file():
+        continue
+    try:
+        with p.open("rb") as fh:
+            if fh.read(4) not in magics:
+                continue
+    except OSError:
+        continue
+    kind = subprocess.run(["/usr/bin/file", "-b", str(p)], check=True, capture_output=True, text=True).stdout
+    if "Mach-O" not in kind:
+        continue
+    out = subprocess.run(["/usr/bin/otool", "-l", str(p)], check=True, capture_output=True, text=True).stdout
+    bad, cur = [], None
+    for raw in out.splitlines():
+        line = raw.strip()
+        if line.startswith("cmd "):
+            parts = line.split()
+            cur = parts[1] if len(parts) > 1 else None
+        elif cur == "LC_RPATH" and line.startswith("path "):
+            rp = line[5:].split(" (offset", 1)[0].strip()
+            if rp.startswith(bad_prefixes) and rp not in bad:
+                bad.append(rp)
+    if not bad:
+        continue
+    args = []
+    for rp in bad:
+        args.extend(["-delete_rpath", rp])
+    orig_mode = p.stat().st_mode
+    if not (orig_mode & 0o200):
+        p.chmod(orig_mode | 0o200)
+    try:
+        subprocess.run(["/usr/bin/install_name_tool", *args, str(p)], check=True)
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(p)], check=True)
+    finally:
+        if not (orig_mode & 0o200):
+            p.chmod(orig_mode)
+PY
+    then
+        log_message "ERROR" "Failed to clean stale LC_RPATH entries from Rust binaries."
+        cd "$SERVBAY_BUILD_DIR"
         return 1
     fi
 
