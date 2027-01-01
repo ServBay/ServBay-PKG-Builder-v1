@@ -146,7 +146,7 @@
 # redis	7.4.11
 # composer	2.2.34
 # composer	2.11.4
-# adminer	6.3.4
+adminer	6.3.5
 # git	2.56.1
 # openssl	3.6.1
 # phpmyadmin	5.2.3
